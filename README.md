@@ -21,12 +21,15 @@ variant (normal, holo, reverse holo, 1st edition…) and special print (Poké Ba
 - **Buy missing:** lists the cards you still need, cheapest first. Set a spending limit to see which
   cards it covers and how far it takes your set. Each card opens on Cardmarket at the exact print. Add them to one Wants list there, then let Cardmarket's Shopping Wizard pick the
   sellers. Cards you mark as ordered leave the list and *Left to buy* until you mark them owned.
+- **Send to CardTrader:** turns the same list into a private wishlist in your CardTrader account, using an access token from
+  your CardTrader settings. The token stays in your browser and out of backups. Not yet tried on a real account.
 - **Exclude cards** you don't count toward your set, for example certain promos or Japanese-only prints.
 - **Quick search links** for each card: the exact Cardmarket listing, DBA and Cardmarket search. You can add
   more shops in Settings using a `{q}` placeholder, e.g. `My shop | https://shop.dk/search?q={q}`.
 - **Export:** a CSV file (semicolon-separated, so Danish Excel opens it correctly) and a JSON backup with restore.
 
-Your collection is saved in your browser's `localStorage`. Nothing is sent anywhere except requests to the card API.
+Your collection is saved in your browser's `localStorage`. Nothing is sent anywhere except requests to the card API,
+the exchange rate service and, if you use it, CardTrader.
 Export a backup now and then.
 
 ## Running it
@@ -73,4 +76,5 @@ npm test   # unit tests for the pricing / variant / summary logic (Node 18+)
 
 - `src/lib.js`: pure logic (variants, pricing, totals, CSV)
 - `src/tcgdex.js`: card source: requests, and conversion of card ids, variants and prices
+- `src/cardtrader.js`: matches the buy list to CardTrader's cards and creates the wishlist
 - `src/app.js`: UI and storage
