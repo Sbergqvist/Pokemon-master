@@ -55,15 +55,24 @@ export function expansionsFor(setName, expansions) {
   return expansions.map((e) => [score(e), e]).filter(([s]) => s).sort((a, b) => b[0] - a[0]).map(([, e]) => e);
 }
 
+const numberOf = (b) => parseInt(String(b.fixed_properties?.collector_number ?? '').replace(/^\D+/, ''), 10);
+
+/**
+ * A CardTrader wishlist line keeps the card's name and set but not its number, so a full art or
+ * alternate art can't be told from the ordinary card of the same name. True for those: only the
+ * lowest-numbered card of a name in a set can go on a wishlist.
+ */
+export function hasPlainerTwin(blueprint, setBlueprints) {
+  const number = numberOf(blueprint);
+  return setBlueprints.some((b) => b.id !== blueprint.id && b.name === blueprint.name && numberOf(b) < number);
+}
+
 /** One wishlist line for an entry and the CardTrader card it matched. */
 export function wishlistItem(entry, blueprint) {
-  const number = blueprint.fixed_properties?.collector_number;
   return {
     blueprint_id: blueprint.id,
     quantity: 1,
     language: 'en',
-    // Without the number, two cards with the same name in one set could be mixed up.
-    ...(number ? { collector_number: String(number) } : {}),
     // These two are only a choice when one CardTrader card covers several prints.
     ...(entry.variant.includes(':') ? {} : { reverse: String(baseVariant(entry.variant) === 'reverseHolofoil') }),
     ...(/^1stEdition/.test(entry.variant) ? { first_edition: true } : {}),
@@ -84,7 +93,8 @@ async function checkWishlist(token, name) {
 
 /**
  * Create a private wishlist with the given entries.
- * Returns { sent, notFound, check }: entries sent, entries CardTrader has no match for, and what
+ * Returns { sent, unclear, notFound, check }: entries sent, entries a wishlist can't tell from
+ * another card, entries CardTrader has no match for, and what
  * CardTrader says is on the wishlist (null if that could not be read).
  */
 export async function sendWishlist(token, name, entries, onProgress = () => {}) {
@@ -92,6 +102,7 @@ export async function sendWishlist(token, name, entries, onProgress = () => {}) 
   const expansions = (await request(token, 'expansions')).filter((e) => e.game_id === POKEMON);
 
   const found = new Map(); // Cardmarket product id -> CardTrader card
+  const twins = new Set(); // CardTrader ids of cards that a wishlist would mix up with a plainer one
   const bySet = new Map();
   for (const e of entries) {
     if (!productId(e)) continue;
@@ -113,7 +124,12 @@ export async function sendWishlist(token, name, entries, onProgress = () => {}) 
       for (const expansion of expansionsFor(set, expansions)) {
         if (wanted.every((e) => found.has(productId(e)))) break;
         try {
-          for (const b of await load(expansion.id)) for (const id of b.card_market_ids || []) if (!found.has(id)) found.set(id, b);
+          const cards = await load(expansion.id);
+          for (const b of cards) for (const id of b.card_market_ids || []) if (!found.has(id)) found.set(id, b);
+          for (const e of wanted) {
+            const b = found.get(productId(e));
+            if (b && cards.includes(b) && hasPlainerTwin(b, cards)) twins.add(b.id);
+          }
         } catch (err) {
           queue.length = 0;
           throw err;
@@ -123,7 +139,17 @@ export async function sendWishlist(token, name, entries, onProgress = () => {}) 
     }
   }));
 
-  const sent = entries.filter((e) => found.has(productId(e)));
+  const sent = [];
+  const unclear = [];
+  const lines = new Set();
+  for (const e of entries) {
+    const b = found.get(productId(e));
+    if (!b) continue;
+    // Two of our entries can share one CardTrader card, which would order it twice.
+    const line = JSON.stringify(wishlistItem(e, b));
+    (twins.has(b.id) || lines.has(line) ? unclear : sent).push(e);
+    lines.add(line);
+  }
   const notFound = entries.filter((e) => !found.has(productId(e)));
   let check = null;
   if (sent.length) {
@@ -144,5 +170,5 @@ export async function sendWishlist(token, name, entries, onProgress = () => {}) 
       check = await checkWishlist(token, name).catch(() => check);
     }
   }
-  return { sent, notFound, check };
+  return { sent, unclear, notFound, check };
 }

@@ -61,8 +61,8 @@ test('sendWishlist creates a private wishlist of exact cards and reports the res
   assert.deepEqual(notFound.map((e) => e.variant), ['holofoil:cosmos-foil']);
   const post = calls.find((c) => c.method === 'POST');
   assert.deepEqual(JSON.parse(post.body), { deck: { game_id: 5, name: 'Umbreon', public: false, deck_items_attributes: [
-    { blueprint_id: 500, quantity: 1, language: 'en', collector_number: '059', reverse: 'false' },
-    { blueprint_id: 500, quantity: 1, language: 'en', collector_number: '059', reverse: 'true' },
+    { blueprint_id: 500, quantity: 1, language: 'en', reverse: 'false' },
+    { blueprint_id: 500, quantity: 1, language: 'en', reverse: 'true' },
     { blueprint_id: 501, quantity: 1, language: 'en' },
   ] } });
   assert.ok(calls.every((c) => c.headers.Authorization === 'Bearer secret'));
@@ -94,4 +94,22 @@ test('a wishlist that is missing, refused or unreadable is reported', async (t) 
   t.mock.restoreAll();
   fakeApi(t, { ...base, wishlists: { status: 422, body: { error: 'bad reverse' } } });
   await assert.rejects(send(), /422.*bad reverse/);
+});
+
+test('cards a wishlist would mix up are held back', async (t) => {
+  const alt = { ...card, id: 'sv8pt5-161', number: '161', cardmarket: { url: page(3) }, special: {} };
+  const twin = { ...card, id: 'sv8pt5-59b', special: {} }; // the source lists one product twice
+  const calls = fakeApi(t, {
+    expansions: { body: expansions },
+    'blueprints/export?expansion_id=10': { body: [
+      { id: 500, name: 'Umbreon', card_market_ids: [1], fixed_properties: { collector_number: '059/131' } },
+      { id: 502, name: 'Umbreon', card_market_ids: [3], fixed_properties: { collector_number: '161' } },
+    ] },
+    wishlists: {},
+    'wishlists?game_id=5&limit=100': { body: [{ id: 8, name: 'Umbreon' }] },
+    'wishlists/8': { body: { items: [{ quantity: 1 }] } },
+  });
+  const { sent, unclear } = await sendWishlist('secret', 'Umbreon', [entry('holofoil'), entry('holofoil', alt), entry('holofoil', twin)]);
+  assert.deepEqual([sent, unclear].map((l) => l.map((e) => e.card.id)), [['sv8pt5-59'], ['sv8pt5-161', 'sv8pt5-59b']]);
+  assert.equal(JSON.parse(calls.find((c) => c.method === 'POST').body).deck.deck_items_attributes.length, 1);
 });

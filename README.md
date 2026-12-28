@@ -22,7 +22,8 @@ variant (normal, holo, reverse holo, 1st edition…) and special print (Poké Ba
   cards it covers and how far it takes your set. Each card opens on Cardmarket at the exact print. Add them to one Wants list there, then let Cardmarket's Shopping Wizard pick the
   sellers. Cards you mark as ordered leave the list and *Left to buy* until you mark them owned.
 - **Send to CardTrader:** turns the same list into a private wishlist in your CardTrader account, using an access token from
-  your CardTrader settings. The token stays in your browser and out of backups. Not yet tried on a real account.
+  your CardTrader settings. The token stays in your browser and out of backups. Alternate arts that share a
+  name with a plainer card in the same set are left out, because CardTrader wishlists can't tell them apart.
 - **Exclude cards** you don't count toward your set, for example certain promos or Japanese-only prints.
 - **Quick search links** for each card: the exact Cardmarket listing, DBA and Cardmarket search. You can add
   more shops in Settings using a `{q}` placeholder, e.g. `My shop | https://shop.dk/search?q={q}`.
