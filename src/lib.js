@@ -88,15 +88,73 @@ function rank(v) {
   return i === -1 ? 99 : i;
 }
 
-/** Expand cards into one entry per variant — the units of a master set. */
-export function expandEntries(cards) {
+/** True if a saved record holds anything the user entered (unticking leaves { owned: false }). */
+function hasData(st) {
+  return !!st && (st.owned || st.excluded || !!st.condition || !!st.note || st.paid != null || st.manualPrice != null);
+}
+
+/** Group the variants that have saved data by card id. Keys are `cardId|variant`. */
+function recordedVariants(collection) {
+  const byCard = new Map();
+  for (const [key, st] of Object.entries(collection)) {
+    if (!hasData(st)) continue;
+    const i = key.indexOf('|');
+    const id = key.slice(0, i);
+    if (!byCard.has(id)) byCard.set(id, []);
+    byCard.get(id).push(key.slice(i + 1));
+  }
+  return byCard;
+}
+
+// Compare variants by what the name says rather than by exact name, since names
+// differ between card sources. Reverse holo and 1st Edition are always separate prints.
+const printOf = (v) => `${/reverse/i.test(v)}|${/1st|first/i.test(v)}`;
+const finishOf = (v) => `${printOf(v)}|${/holo|foil/i.test(v)}`;
+
+/**
+ * Expand cards into one entry per variant — the units of a master set.
+ *
+ * Variants are a guess from price data and can change on a refresh, so a saved
+ * record may name a variant the card no longer lists. Such a record is matched to
+ * the one current variant it can stand for (the entry then keeps the record's key),
+ * or else gets an entry of its own. Saved data is never dropped or rewritten here.
+ */
+export function expandEntries(cards, collection = {}) {
+  const recorded = recordedVariants(collection);
   const out = [];
   for (const card of cards) {
-    for (const variant of variantsOf(card)) {
-      out.push({ key: `${card.id}|${variant}`, card, variant });
+    const current = variantsOf(card);
+    const saved = recorded.get(card.id) || [];
+    let orphans = saved.filter((v) => !current.includes(v));
+    let free = current.filter((v) => !saved.includes(v));
+    const savedAs = new Map(); // current variant -> variant name in the saved record
+
+    for (const kind of [finishOf, printOf]) {
+      // Never carry an exclusion over: it could hide a card the user still needs.
+      const matchable = orphans.filter((v) => !collection[`${card.id}|${v}`].excluded);
+      for (const orphan of matchable) {
+        const same = (v) => kind(v) === kind(orphan);
+        const targets = free.filter(same);
+        if (targets.length === 1 && matchable.filter(same).length === 1) savedAs.set(targets[0], orphan);
+      }
+      free = free.filter((v) => !savedAs.has(v));
+      const matched = new Set(savedAs.values());
+      orphans = orphans.filter((v) => !matched.has(v));
     }
+
+    for (const variant of current) {
+      out.push({ key: `${card.id}|${savedAs.get(variant) ?? variant}`, card, variant });
+    }
+    for (const variant of orphans) out.push({ key: `${card.id}|${variant}`, card, variant });
   }
   return out.sort(compareEntries);
+}
+
+/** A refreshed card list, plus any old cards with saved data that the refresh left out. */
+export function keepRecordedCards(newCards, oldCards = [], collection = {}) {
+  const ids = new Set(newCards.map((c) => c.id));
+  const recorded = recordedVariants(collection);
+  return [...newCards, ...oldCards.filter((c) => !ids.has(c.id) && recorded.has(c.id))];
 }
 
 function compareEntries(a, b) {

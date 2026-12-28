@@ -51,6 +51,8 @@ root folder).
 - The API covers **English** cards only. Japanese prints aren't listed.
 - Variant detection is based on which variants have price data. Very new or obscure cards may be missing a
   variant. Older sets sometimes list one that wasn't actually printed; mark those as excluded.
+- If a refresh changes a card's variants, your saved records stay visible. A record is shown under the matching new
+  variant (e.g. Normal becomes Holo), or as its own entry when there is no single clear match.
 - Cardmarket gives one price for "non-reverse" and one for reverse holo. So 1st Edition and Unlimited prints of
   the same card show the same Cardmarket price. Use *My price* for those, or switch the price source to TCGplayer.
 
