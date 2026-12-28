@@ -121,6 +121,17 @@
       </label>
       <p id="buy-summary" class="small" role="status"></p>
       <ul id="buy-list" class="buy-list"></ul>
+      <details id="ct" class="small">
+        <summary>Send this list to CardTrader instead (new, not yet tried on a real account)</summary>
+        <p>Creates a private wishlist with these cards in your CardTrader account. It never buys anything.</p>
+        <label>CardTrader access token <span class="muted">from your CardTrader profile settings</span>
+          <input id="ct-token" type="password" autocomplete="off">
+        </label>
+        <p class="muted">The token gives access to your CardTrader account. It is kept in this browser, sent only to CardTrader and left out of backups.</p>
+        <button type="button" id="ct-send" class="small">Send to CardTrader</button>
+        <button type="button" id="ct-forget" class="ghost small">Forget token</button>
+        <p id="ct-status" role="status"></p>
+      </details>
       <menu>
         <button value="cancel" class="ghost">Close</button>
         <button type="button" id="buy-next">Open next card</button>

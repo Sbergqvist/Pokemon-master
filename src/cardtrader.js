@@ -1,0 +1,120 @@
+// Sends the buy list to a CardTrader wishlist (https://www.cardtrader.com/docs/api/full/reference).
+// The user's own access token is only ever sent to CardTrader. Nothing here buys anything:
+// it reads CardTrader's catalogue and creates a private wishlist.
+
+import { baseVariant } from './lib.js';
+
+export const API_BASE = 'https://api.cardtrader.com/api/v2';
+const POKEMON = 5; // CardTrader's id for the game
+const PARALLEL_REQUESTS = 4;
+
+async function request(token, path, body) {
+  const res = await fetch(`${API_BASE}/${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body && JSON.stringify(body),
+  });
+  if (res.status === 401 || res.status === 403) throw new Error('CardTrader did not accept the access token. Copy it again from your CardTrader settings.');
+  if (!res.ok) throw new Error(`CardTrader responded ${res.status}. Try again in a minute.`);
+  const data = await res.json().catch(() => { throw new Error('CardTrader sent an answer the app can’t read. It may be down for maintenance.'); });
+  return Array.isArray(data?.array) ? data.array : data; // some lists come wrapped
+}
+
+/**
+ * The Cardmarket product id of exactly this print, or null. CardTrader lists these ids for its
+ * own cards, which is how the two are matched.
+ */
+export function productId({ card, variant }) {
+  const idOf = (url) => (url ? Number(new URL(url).searchParams.get('idProduct')) || null : null);
+  const main = idOf(card.cardmarket?.url);
+  if (!variant.includes(':')) return idOf(card.cardmarket?.byVariant?.[variant]?.url) ?? main;
+  // A special print filed under the ordinary card's product can't be told apart from it.
+  const own = idOf(card.special?.[variant]?.url);
+  return own === main ? null : own;
+}
+
+const words = (name) => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/&/g, ' and ').match(/[a-z0-9]+/g) || [];
+
+/** Expansions that could hold cards of this set: the same name first, then names that contain it or are contained in it. */
+export function expansionsFor(setName, expansions) {
+  const want = words(setName);
+  const score = (e) => {
+    const have = words(e.name);
+    if (have.join(' ') === want.join(' ')) return 2;
+    const [short, long] = have.length < want.length ? [have, want] : [want, have];
+    return short.length && short.every((w) => long.includes(w)) ? 1 : 0;
+  };
+  return expansions.map((e) => [score(e), e]).filter(([s]) => s).sort((a, b) => b[0] - a[0]).map(([, e]) => e);
+}
+
+/** One wishlist line for an entry and the CardTrader card it matched. */
+export function wishlistItem(entry, blueprint) {
+  const number = blueprint.fixed_properties?.collector_number;
+  return {
+    blueprint_id: blueprint.id,
+    quantity: 1,
+    language: 'en',
+    // Without the number, two cards with the same name in one set could be mixed up.
+    ...(number ? { collector_number: String(number) } : {}),
+    // These two are only a choice when one CardTrader card covers several prints.
+    ...(entry.variant.includes(':') ? {} : { reverse: String(baseVariant(entry.variant) === 'reverseHolofoil') }),
+    ...(/^1stEdition/.test(entry.variant) ? { first_edition: true } : {}),
+  };
+}
+
+/**
+ * Create a private wishlist with the given entries.
+ * Returns { sent, notFound }: entries on the wishlist, and entries CardTrader has no match for.
+ */
+export async function sendWishlist(token, name, entries, onProgress = () => {}) {
+  onProgress('Reading CardTrader’s list of sets…');
+  const expansions = (await request(token, 'expansions')).filter((e) => e.game_id === POKEMON);
+
+  const found = new Map(); // Cardmarket product id -> CardTrader card
+  const bySet = new Map();
+  for (const e of entries) {
+    if (!productId(e)) continue;
+    const set = e.card.set?.name;
+    if (!bySet.has(set)) bySet.set(set, []);
+    bySet.get(set).push(e);
+  }
+  const downloads = new Map(); // several of our sets can point at one expansion
+  const load = (id) => {
+    if (!downloads.has(id)) downloads.set(id, request(token, `blueprints/export?expansion_id=${id}`));
+    return downloads.get(id);
+  };
+  const queue = [...bySet];
+  const total = queue.length;
+  let done = 0;
+  await Promise.all(Array.from({ length: PARALLEL_REQUESTS }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [set, wanted] = next;
+      for (const expansion of expansionsFor(set, expansions)) {
+        if (wanted.every((e) => found.has(productId(e)))) break;
+        try {
+          for (const b of await load(expansion.id)) for (const id of b.card_market_ids || []) if (!found.has(id)) found.set(id, b);
+        } catch (err) {
+          queue.length = 0;
+          throw err;
+        }
+      }
+      onProgress(`Finding your cards on CardTrader… ${++done} of ${total} sets`);
+    }
+  }));
+
+  const sent = entries.filter((e) => found.has(productId(e)));
+  const notFound = entries.filter((e) => !found.has(productId(e)));
+  if (sent.length) {
+    onProgress('Creating the wishlist…');
+    await request(token, 'wishlists', {
+      deck: {
+        game_id: POKEMON,
+        name,
+        public: false,
+        deck_items_attributes: sent.map((e) => wishlistItem(e, found.get(productId(e)))),
+      },
+    });
+  }
+  return { sent, notFound };
+}

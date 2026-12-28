@@ -179,6 +179,8 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 .buy-list li.opened a { color: var(--muted); }
 .buy-list li.opened a::before { content: "✓ "; }
 .buy-list label.check { margin: 0; font-size: 13px; }
+#ct { margin-top: 12px; }
+#ct summary { cursor: pointer; }
 .buy-price { font-variant-numeric: tabular-nums; }
 #settings-dialog { width: min(520px, calc(100vw - 32px)); }
 

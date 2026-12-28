@@ -4,8 +4,10 @@ import {
   summarize, formatDkk, shopUrl, buyList, cardmarketBuyUrl, toCsv, dkkRateUrl, parseDkkRate, keepRecordedCards,
 } from './lib.js';
 import { createClient } from './tcgdex.js';
+import { sendWishlist } from './cardtrader.js';
 
 const STORAGE_KEY = 'pokemon-master-set:v1';
+const CARDTRADER_KEY = 'pokemon-master-set:cardtrader-token'; // on its own so that backups never contain it
 const NAME_SAMPLE = 24; // cards to look at when working out which Pokémon a name means
 
 const $ = (sel) => document.querySelector(sel);
@@ -312,6 +314,8 @@ const openedKeys = new Set(); // cards whose shop page was opened since the app 
 let buyShown = []; // the rows in the dialog; ticking Ordered must not pull more cards into the limit
 
 function openBuyDialog() {
+  $('#ct-token').value = localStorage.getItem(CARDTRADER_KEY) || '';
+  $('#ct-status').textContent = '';
   renderBuyList();
   $('#buy-dialog').showModal();
 }
@@ -376,6 +380,35 @@ function openNextCard() {
   if (!next) return;
   window.open(cardmarketBuyUrl(next), '_blank', 'noopener');
   markOpened(next.key);
+}
+
+async function sendToCardTrader() {
+  const status = $('#ct-status');
+  const token = $('#ct-token').value.trim();
+  if (!token) { status.textContent = 'Paste your access token first.'; return; }
+  if (!buyShown.length) { status.textContent = 'There are no cards in the list.'; return; }
+  const btn = $('#ct-send');
+  btn.disabled = true;
+  try {
+    localStorage.setItem(CARDTRADER_KEY, token);
+    const name = `${activeProject().label} ${new Date().toISOString().slice(0, 10)}`;
+    const { sent, notFound } = await sendWishlist(token, name, buyShown, (msg) => { status.textContent = msg; });
+    const missed = notFound.map((e) => `${e.card.name} ${variantLabel(e.variant)} (${e.card.set?.name} ${e.card.number})`).join(', ');
+    status.textContent = [
+      sent.length ? `${sent.length} cards sent. Open the wishlist “${name}” on CardTrader and check the cards before you buy.` : 'No wishlist was made.',
+      missed && `Not found there: ${missed}.`,
+    ].filter(Boolean).join(' ');
+  } catch (err) {
+    status.textContent = err instanceof TypeError ? 'Could not reach CardTrader. Check your connection and try again.' : err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function forgetCardTraderToken() {
+  localStorage.removeItem(CARDTRADER_KEY);
+  $('#ct-token').value = '';
+  $('#ct-status').textContent = 'Token removed from this browser.';
 }
 
 function setOrdered(key, ordered) {
@@ -528,7 +561,9 @@ function init() {
   $('#buy-btn').addEventListener('click', openBuyDialog);
   $('#buy-limit').addEventListener('input', renderBuyList);
   // Enter would press the form's Close button.
-  $('#buy-limit').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  for (const id of ['#buy-limit', '#ct-token']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  $('#ct-send').addEventListener('click', sendToCardTrader);
+  $('#ct-forget').addEventListener('click', forgetCardTraderToken);
   $('#buy-next').addEventListener('click', openNextCard);
   $('#buy-list').addEventListener('click', (e) => {
     if (e.target.closest('a')) markOpened(e.target.closest('li').dataset.key);
