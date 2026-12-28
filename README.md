@@ -18,6 +18,9 @@ variant (normal, holo, reverse holo, 1st edition…). All prices are shown in **
   *My price* and the totals use it instead.
 - **Tracks your collection:** owned, condition (MT/NM/EX/GD/LP/PL/PO), what you paid and notes. Shows progress,
   the value of what you own, what you have spent and **what is left to buy**.
+- **Buy missing:** lists the cards you still need, cheapest first. Set a spending limit to see which
+  cards it covers and how far it takes your set. Each card opens on Cardmarket at the exact print. Add them to one Wants list there, then let Cardmarket's Shopping Wizard pick the
+  sellers. Cards you mark as ordered leave the list and *Left to buy* until you mark them owned.
 - **Exclude cards** you don't count toward your set, for example certain promos or Japanese-only prints.
 - **Quick search links** for each card: the exact Cardmarket listing, DBA and Cardmarket search. You can add
   more shops in Settings using a `{q}` placeholder, e.g. `My shop | https://shop.dk/search?q={q}`.

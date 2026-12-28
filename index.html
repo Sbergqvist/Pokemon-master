@@ -33,6 +33,7 @@
         <div class="summary-head">
           <h2 id="project-title"></h2>
           <div class="actions">
+            <button id="buy-btn" type="button">Buy missing</button>
             <button id="refresh-btn" type="button" class="ghost">↻ Refresh prices</button>
             <button id="csv-btn" type="button" class="ghost">⤓ CSV</button>
             <button id="delete-btn" type="button" class="ghost danger">Remove</button>
@@ -80,6 +81,7 @@
           <p id="cd-meta" class="muted small"></p>
           <p id="cd-prices" class="small"></p>
           <label class="check"><input type="checkbox" id="cd-owned"> I own this</label>
+          <label class="check"><input type="checkbox" id="cd-ordered"> Ordered, on the way</label>
           <div class="row">
             <label>Condition
               <select id="cd-condition"></select>
@@ -101,6 +103,27 @@
       <menu>
         <button value="cancel" class="ghost">Cancel</button>
         <button value="save" id="cd-save">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="buy-dialog">
+    <form method="dialog">
+      <h3>Buy missing cards</h3>
+      <ol class="small steps">
+        <li>Open each card. The link goes to that exact print on Cardmarket, showing English copies.</li>
+        <li>On Cardmarket, add it to one <a href="https://help.cardmarket.com/en/add-cards-to-wants" target="_blank" rel="noopener">Wants list</a>.</li>
+        <li>When the list is ready, run the <a href="https://help.cardmarket.com/en/ShoppingWizard" target="_blank" rel="noopener">Shopping Wizard</a> on it to find a low total price or fewer parcels.</li>
+        <li>Tick what you ordered, and mark it Owned when it arrives.</li>
+      </ol>
+      <label>Spending limit (DKK) <span class="muted small">for this purchase, leave empty for no limit</span>
+        <input id="buy-limit" type="number" min="0" step="any" inputmode="decimal">
+      </label>
+      <p id="buy-summary" class="small" role="status"></p>
+      <ul id="buy-list" class="buy-list"></ul>
+      <menu>
+        <button value="cancel" class="ghost">Close</button>
+        <button type="button" id="buy-next">Open next card</button>
       </menu>
     </form>
   </dialog>

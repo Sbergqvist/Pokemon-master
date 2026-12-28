@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_SETTINGS, guessDexNumber, variantsOf, expandEntries,
   marketPriceDkk, effectivePrice, summarize, shopUrl, toCsv, keepRecordedCards,
+  buyList, cardmarketBuyUrl,
   dkkRateUrl, parseDkkRate,
 } from '../src/lib.js';
 
@@ -72,14 +73,14 @@ test('summarize', () => {
     'sv8-60|holofoil': { excluded: true },
   };
   const s = summarize(entries, collection, settings);
-  assert.deepEqual(s, { total: 2, owned: 1, ownedValue: 30, spent: 20, remainingCost: 9, unpriced: 0, excluded: 1 });
+  assert.deepEqual(s, { total: 2, owned: 1, ownedValue: 30, spent: 20, remainingCost: 9, unpriced: 0, ordered: 0, excluded: 1 });
 });
 
 test('shopUrl and CSV', () => {
   assert.equal(shopUrl('https://x.dk/?q={q}', umbreonV), 'https://x.dk/?q=Umbreon%20V%2094%2F203%20Evolving%20Skies');
   const csv = toCsv(expandEntries([umbreonV]), { 'swsh7-94|holofoil': { owned: true, paid: 12.5, note: 'DBA; Odense' } }, settings);
   const [, row] = csv.split('\n');
-  assert.equal(row, 'Evolving Skies;2021/08/27;94/203;Umbreon V;Rare Holo V;Holo;yes;;12,50;30,00;market;"DBA; Odense";swsh7-94');
+  assert.equal(row, 'Evolving Skies;2021/08/27;94/203;Umbreon V;Rare Holo V;Holo;yes;no;;12,50;30,00;market;"DBA; Odense";swsh7-94');
 });
 
 test('dkkRateUrl points at the Frankfurter v2 ECB pair endpoint', () => {
@@ -158,4 +159,38 @@ test('keepRecordedCards keeps cards with records that a refresh no longer return
   const collection = { 'swsh7-94|holofoil': { owned: true }, 'x-1|normal': { owned: false } };
   assert.deepEqual(keepRecordedCards([umbreonCommon], old, collection).map((c) => c.id), ['sv8-60', 'swsh7-94']);
   assert.deepEqual(keepRecordedCards([umbreonV], undefined, {}), [umbreonV]);
+});
+
+// ---------- buying missing cards ----------
+
+test('buyList has what is still needed, cheapest first, within the spending limit', () => {
+  const unpriced = { ...noTcp, id: 'y-1', cardmarket: undefined };
+  const entries = expandEntries([umbreonV, umbreonCommon, noTcp, unpriced]);
+  const collection = { 'x-1|normal': { owned: true }, 'x-1|reverseHolofoil': { ordered: true }, 'sv8-60|holofoil': { excluded: true } };
+  const buy = (limit) => {
+    const r = buyList(entries, collection, settings, limit);
+    return [r.list.map((e) => e.key), r.total, r.next?.key, r.missing, r.unpriced];
+  };
+  assert.deepEqual(buy(), [['sv8-60|reverseHolofoil', 'swsh7-94|holofoil', 'y-1|normal'], 39, undefined, 3, 1]);
+  assert.deepEqual(buy(39), [['sv8-60|reverseHolofoil', 'swsh7-94|holofoil'], 39, undefined, 3, 1]);
+  assert.deepEqual(buy(38), [['sv8-60|reverseHolofoil'], 9, 'swsh7-94|holofoil', 3, 1]);
+  assert.deepEqual(buy(0), [[], 0, 'sv8-60|reverseHolofoil', 3, 1]);
+});
+
+test('ordered cards are not left to buy and survive a refresh', () => {
+  const collection = { 'a-1|normal': { ordered: true } };
+  const entries = expandEntries([withPrices('holofoil')], collection);
+  assert.deepEqual(entries.map((e) => e.key), ['a-1|normal']);
+  const s = summarize(entries, collection, settings);
+  assert.deepEqual([s.total, s.owned, s.ordered, s.remainingCost], [1, 0, 1, 0]);
+});
+
+test('cardmarketBuyUrl opens the exact print', () => {
+  const page = 'https://www.cardmarket.com/en/Pokemon/Products?idProduct=';
+  const card = { ...umbreonCommon, cardmarket: { url: `${page}1` } };
+  assert.equal(cardmarketBuyUrl({ card, variant: 'holofoil' }), `${page}1&language=1`);
+  assert.equal(cardmarketBuyUrl({ card, variant: 'reverseHolofoil' }), `${page}1&language=1&isReverseHolo=Y`);
+  card.cardmarket.byVariant = { reverseHolofoil: { url: `${page}2` } };
+  assert.equal(cardmarketBuyUrl({ card, variant: 'reverseHolofoil' }), `${page}2&language=1`);
+  assert.match(cardmarketBuyUrl({ card: noTcp, variant: 'normal' }), /Search\?searchString=Umbreon%2010/);
 });

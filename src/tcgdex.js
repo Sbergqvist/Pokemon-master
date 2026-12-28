@@ -103,6 +103,8 @@ function ownReversePrices(p) {
   };
 }
 
+const productUrl = (id) => (id ? `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${id}` : undefined);
+
 function cardmarketOf(card, detailed) {
   const priced = detailed.filter((d) => d.pricing?.cardmarket);
   const base = (priced.find((d) => d.name !== 'reverseHolofoil') || priced[0])?.pricing.cardmarket
@@ -111,10 +113,13 @@ function cardmarketOf(card, detailed) {
   const byVariant = {};
   for (const { name, pricing: { cardmarket: own } } of priced) {
     if (own.idProduct === base.idProduct) continue;
-    byVariant[name] = name === 'reverseHolofoil' ? ownReversePrices(own) : cardmarketPrices(own);
+    byVariant[name] = {
+      url: productUrl(own.idProduct),
+      ...(name === 'reverseHolofoil' ? ownReversePrices(own) : cardmarketPrices(own)),
+    };
   }
   return {
-    url: base.idProduct ? `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${base.idProduct}` : undefined,
+    url: productUrl(base.idProduct),
     prices: cardmarketPrices(base),
     ...(Object.keys(byVariant).length ? { byVariant } : {}),
   };
