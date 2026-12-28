@@ -1,7 +1,7 @@
 import {
   API_BASE, DEFAULT_SETTINGS, PRICE_SOURCES, VARIANT_LABELS, CONDITIONS,
   buildQuery, guessDexNumber, expandEntries, effectivePrice, marketPriceDkk,
-  summarize, formatDkk, shopUrl, toCsv, dkkRateUrl, parseDkkRate,
+  summarize, formatDkk, shopUrl, toCsv, dkkRateUrl, parseDkkRate, keepRecordedCards,
 } from './lib.js';
 
 const STORAGE_KEY = 'pokemon-master-set:v1';
@@ -81,14 +81,12 @@ async function loadProject(input) {
   try {
     const p = await fetchProject(input);
     const existing = store.projects[p.id];
-    store.projects[p.id] = {
-      ...p,
-      fetchedAt: new Date().toISOString(),
-      collection: existing?.collection || {},
-    };
+    const collection = existing?.collection || {};
+    const cards = keepRecordedCards(p.cards, existing?.cards, collection);
+    store.projects[p.id] = { ...p, cards, fetchedAt: new Date().toISOString(), collection };
     store.active = p.id;
     save();
-    setStatus(`Loaded ${p.cards.length} cards (${expandEntries(p.cards).length} variants) for ${p.label}.`);
+    setStatus(`Loaded ${cards.length} cards (${expandEntries(cards, collection).length} variants) for ${p.label}.`);
     render();
   } catch (err) {
     setStatus(friendlyError(err), true);
@@ -103,7 +101,7 @@ async function refreshActive() {
   setStatus('Refreshing card list and prices…');
   setBusy(true);
   try {
-    p.cards = await apiCards(p.query);
+    p.cards = keepRecordedCards(await apiCards(p.query), p.cards, p.collection);
     p.fetchedAt = new Date().toISOString();
     save();
     setStatus(`Updated ${p.cards.length} cards.`);
@@ -117,7 +115,7 @@ async function refreshActive() {
 
 function friendlyError(err) {
   if (err instanceof TypeError) return 'Could not reach the Pokémon TCG API. Check your connection and try again.';
-  if (/429/.test(err.message)) return 'Rate limited by the Pokémon TCG API. Wait a minute or add a free API key in Settings.';
+  if (/429/.test(err.message)) return 'Rate limited by the Pokémon TCG API. Wait a minute and try again.';
   return err.message;
 }
 
@@ -157,7 +155,7 @@ function visibleEntries(entries, collection) {
     if (ui.filter === 'missing' && st.owned) return false;
     if (ui.filter === 'owned' && !st.owned) return false;
     if (!text) return true;
-    const hay = `${e.card.name} ${e.card.set?.name} ${e.card.set?.series} ${e.card.rarity} ${VARIANT_LABELS[e.variant]} ${e.card.number} ${st.note || ''}`;
+    const hay = `${e.card.name} ${e.card.set?.name} ${e.card.set?.series} ${e.card.rarity} ${VARIANT_LABELS[e.variant] || e.variant} ${e.card.number} ${st.note || ''}`;
     return hay.toLowerCase().includes(text);
   });
   if (ui.sort !== 'release') {
@@ -180,7 +178,7 @@ function render() {
   $('#collection').hidden = !p;
   if (!p) return;
 
-  const entries = expandEntries(p.cards);
+  const entries = expandEntries(p.cards, p.collection);
   const s = summarize(entries, p.collection, store.settings);
   const pct = s.total ? (s.owned / s.total) * 100 : 0;
 
@@ -250,7 +248,7 @@ let editingKey = null;
 
 function openCardDialog(key) {
   const p = activeProject();
-  const entry = expandEntries(p.cards).find((e) => e.key === key);
+  const entry = expandEntries(p.cards, p.collection).find((e) => e.key === key);
   if (!entry) return;
   editingKey = key;
   const st = p.collection[key] || {};
@@ -412,7 +410,7 @@ function init() {
   });
   $('#csv-btn').addEventListener('click', () => {
     const p = activeProject();
-    const csv = toCsv(expandEntries(p.cards), p.collection, store.settings);
+    const csv = toCsv(expandEntries(p.cards, p.collection), p.collection, store.settings);
     download(`${p.label.replace(/\W+/g, '-')}.csv`, `﻿${csv}`, 'text/csv');
   });
 
