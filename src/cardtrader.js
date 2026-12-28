@@ -81,14 +81,19 @@ export function wishlistItem(entry, blueprint) {
 
 /**
  * Look the new wishlist up again, because CardTrader can leave out cards without saying so.
- * Returns { onList, wishlists }: how many cards it holds (0 if it isn't there) and the names of the newest wishlists.
+ * Returns { onList, url, wishlists }: how many cards it holds (0 if it isn't there), its page, and
+ * the names of the newest wishlists.
  */
 async function checkWishlist(token, name) {
   const lists = await request(token, `wishlists?game_id=${POKEMON}&limit=100`);
   const newest = [...lists].sort((a, b) => b.id - a.id);
   const made = newest.find((l) => l.name === name);
   const items = made ? (await request(token, `wishlists/${made.id}`)).items || [] : [];
-  return { onList: items.reduce((n, i) => n + (Number(i.quantity) || 1), 0), wishlists: newest.slice(0, 5).map((l) => l.name) };
+  return {
+    onList: items.reduce((n, i) => n + (Number(i.quantity) || 1), 0),
+    url: made && `https://www.cardtrader.com/en-EU/wishlists/${made.id}`,
+    wishlists: newest.slice(0, 5).map((l) => l.name),
+  };
 }
 
 /**

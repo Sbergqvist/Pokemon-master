@@ -384,14 +384,13 @@ function openNextCard() {
 
 function sentMessage(name, sent, check) {
   if (!sent) return 'No wishlist was made, because none of these cards can go on one.';
-  const where = 'On CardTrader, open your profile and then Wishlist. If it isn’t there, try switching the game to Pokémon.';
-  if (!check) return `CardTrader accepted ${sent} cards, but the app could not check the result. ${where} Look for “${name}”.`;
+  if (!check) return `CardTrader accepted ${sent} cards, but the app could not check the result. On CardTrader, open your profile and then Wishlist, and look for “${name}”.`;
   if (!check.onList) {
     const others = check.wishlists.length ? `The Pokémon wishlists it does have: ${check.wishlists.join(', ')}.` : 'It has no Pokémon wishlists.';
     return `Something went wrong: CardTrader accepted ${sent} cards, but your account has no wishlist “${name}” with cards on it. ${others}`;
   }
   const short = check.onList < sent ? ` CardTrader left out ${sent - check.onList} of the ${sent} cards sent.` : '';
-  return `Done. CardTrader confirms ${check.onList} cards on the wishlist “${name}”.${short} ${where} Check the cards before you buy.`;
+  return `Done. CardTrader confirms ${check.onList} cards on the wishlist “${name}”.${short} Before you buy, set a minimum condition there and check the cards.`;
 }
 
 async function sendToCardTrader() {
@@ -412,6 +411,11 @@ async function sendToCardTrader() {
       unclear.length && `Not sent, because a CardTrader wishlist can’t tell them from another version in the same set: ${names(unclear)}. Buy these from the list above.`,
       notFound.length && `Not found there: ${names(notFound)}.`,
     ].filter(Boolean).join(' ');
+    if (check?.onList) {
+      const a = document.createElement('a');
+      a.href = check.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open the wishlist on CardTrader';
+      status.append(document.createElement('br'), a);
+    }
   } catch (err) {
     status.textContent = err instanceof TypeError ? 'Could not reach CardTrader. Check your connection and try again.' : err.message;
   } finally {
