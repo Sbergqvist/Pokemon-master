@@ -1,7 +1,5 @@
 // Pure helpers: no DOM, no network. Shared by the app and the tests.
 
-export const API_BASE = 'https://api.pokemontcg.io/v2';
-
 // ECB reference rates. Frankfurter's v1 API is deprecated; docs: https://frankfurter.dev
 export const RATES_API = 'https://api.frankfurter.dev/v2/providers/ecb/rate';
 
@@ -12,7 +10,6 @@ export const DEFAULT_SETTINGS = {
   usdToDkk: 6.9,
   priceSource: 'cm-trend', // see PRICE_SOURCES
   usImportVat: true, // add 25% Danish VAT (moms) when pricing from US (TCGplayer) data
-  apiKey: '',
   shopLinks: [
     { name: 'DBA', url: 'https://www.dba.dk/recommerce/forsale/search?q={q}' },
     { name: 'Cardmarket', url: 'https://www.cardmarket.com/en/Pokemon/Products/Search?searchString={q}' },
@@ -58,18 +55,6 @@ const VARIANT_ORDER = Object.keys(VARIANT_LABELS);
 export const CONDITIONS = ['', 'MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
 
 /**
- * Build the API search query for a user's input.
- * A number (e.g. "197") searches by National Pokédex number, which also catches
- * cards like "Dark Umbreon", "Umbreon VMAX" and tag teams.
- */
-export function buildQuery(input) {
-  const s = String(input).trim();
-  if (/^\d+$/.test(s)) return `nationalPokedexNumbers:${Number(s)}`;
-  const safe = s.replace(/["\\]/g, '');
-  return `name:"*${safe}*" supertype:pokemon`;
-}
-
-/**
  * Pick the most common National Pokédex number among cards whose name contains
  * the search term, so "eevee" resolves to 133 rather than an Eeveelution.
  */
@@ -88,18 +73,22 @@ export function guessDexNumber(cards, term) {
   return best;
 }
 
-/** Which printed variants exist for a card, best guess from the price data. */
+/** Which printed variants exist for a card: from the price data, else the card data, else a guess. */
 export function variantsOf(card) {
   const tcp = card.tcgplayer?.prices;
   let keys = tcp ? Object.keys(tcp).filter((k) => tcp[k]) : [];
+  if (keys.length === 0 && card.variants?.length) keys = [...card.variants];
   if (keys.length === 0) {
     const foil = /holo|ultra|secret|illustration|hyper|rainbow|amazing|radiant|double|shiny|special/i;
     keys = [foil.test(card.rarity || '') ? 'holofoil' : 'normal'];
     const cm = card.cardmarket?.prices;
-    if (cm && (cm.reverseHoloTrend > 0 || cm.reverseHoloSell > 0) && !keys.includes('reverseHolofoil')) {
+    // A null low price means nobody lists a reverse holo, so its trend is only noise.
+    if (cm && cm.reverseHoloLow !== null && (cm.reverseHoloTrend > 0 || cm.reverseHoloSell > 0) && !keys.includes('reverseHolofoil')) {
       keys.push('reverseHolofoil');
     }
   }
+  // TCGplayer sometimes has no price for a reverse holo that does exist.
+  if (card.variants?.includes('reverseHolofoil') && !keys.includes('reverseHolofoil')) keys.push('reverseHolofoil');
   return keys.sort((a, b) => rank(a) - rank(b));
 }
 
@@ -197,7 +186,7 @@ function numberSortKey(n) {
 /**
  * Market price for one variant in DKK, or null if unknown.
  * Cardmarket only separates reverse holo from "everything else", so all other
- * variants share the base Cardmarket price.
+ * variants share the base Cardmarket price unless they are sold as their own product.
  */
 export function marketPriceDkk(card, variant, settings) {
   const src = settings.priceSource;
@@ -207,7 +196,7 @@ export function marketPriceDkk(card, variant, settings) {
     if (!usd) return null;
     return usd * settings.usdToDkk * (settings.usImportVat ? 1.25 : 1);
   }
-  const cm = card.cardmarket?.prices;
+  const cm = card.cardmarket?.byVariant?.[variant] || card.cardmarket?.prices;
   if (!cm) return null;
   const rev = variant === 'reverseHolofoil';
   const pick = {

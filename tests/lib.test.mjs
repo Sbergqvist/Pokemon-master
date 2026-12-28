@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_SETTINGS, buildQuery, guessDexNumber, variantsOf, expandEntries,
+  DEFAULT_SETTINGS, guessDexNumber, variantsOf, expandEntries,
   marketPriceDkk, effectivePrice, summarize, shopUrl, toCsv, keepRecordedCards,
   dkkRateUrl, parseDkkRate,
 } from '../src/lib.js';
@@ -25,12 +25,6 @@ const noTcp = {
   set: { id: 'x', name: 'X', releaseDate: '2003/01/01', printedTotal: 100 },
   cardmarket: { prices: { trendPrice: 1, reverseHoloTrend: 3 } },
 };
-
-test('buildQuery', () => {
-  assert.equal(buildQuery(' 197 '), 'nationalPokedexNumbers:197');
-  assert.equal(buildQuery('Umbreon'), 'name:"*Umbreon*" supertype:pokemon');
-  assert.equal(buildQuery('Mr. "Mime"'), 'name:"*Mr. Mime*" supertype:pokemon');
-});
 
 test('guessDexNumber prefers the species whose name was searched', () => {
   const cards = [
