@@ -15,8 +15,15 @@ async function request(token, path, body) {
     body: body && JSON.stringify(body),
   });
   if (res.status === 401 || res.status === 403) throw new Error('CardTrader did not accept the access token. Copy it again from your CardTrader settings.');
-  if (!res.ok) throw new Error(`CardTrader responded ${res.status}. Try again in a minute.`);
-  const data = await res.json().catch(() => { throw new Error('CardTrader sent an answer the app can’t read. It may be down for maintenance.'); });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`CardTrader refused the request (${res.status}): ${text.slice(0, 200) || 'no reason given'}`);
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // Creating a wishlist may answer with nothing; sendWishlist checks the result itself.
+    if (!body) throw new Error('CardTrader sent an answer the app can’t read. It may be down for maintenance.');
+  }
   return Array.isArray(data?.array) ? data.array : data; // some lists come wrapped
 }
 
@@ -64,8 +71,21 @@ export function wishlistItem(entry, blueprint) {
 }
 
 /**
+ * Look the new wishlist up again, because CardTrader can leave out cards without saying so.
+ * Returns { onList, wishlists }: how many cards it holds (0 if it isn't there) and the names of the newest wishlists.
+ */
+async function checkWishlist(token, name) {
+  const lists = await request(token, `wishlists?game_id=${POKEMON}&limit=100`);
+  const newest = [...lists].sort((a, b) => b.id - a.id);
+  const made = newest.find((l) => l.name === name);
+  const items = made ? (await request(token, `wishlists/${made.id}`)).items || [] : [];
+  return { onList: items.reduce((n, i) => n + (Number(i.quantity) || 1), 0), wishlists: newest.slice(0, 5).map((l) => l.name) };
+}
+
+/**
  * Create a private wishlist with the given entries.
- * Returns { sent, notFound }: entries on the wishlist, and entries CardTrader has no match for.
+ * Returns { sent, notFound, check }: entries sent, entries CardTrader has no match for, and what
+ * CardTrader says is on the wishlist (null if that could not be read).
  */
 export async function sendWishlist(token, name, entries, onProgress = () => {}) {
   onProgress('Reading CardTrader’s list of sets…');
@@ -105,6 +125,7 @@ export async function sendWishlist(token, name, entries, onProgress = () => {}) 
 
   const sent = entries.filter((e) => found.has(productId(e)));
   const notFound = entries.filter((e) => !found.has(productId(e)));
+  let check = null;
   if (sent.length) {
     onProgress('Creating the wishlist…');
     await request(token, 'wishlists', {
@@ -115,6 +136,13 @@ export async function sendWishlist(token, name, entries, onProgress = () => {}) 
         deck_items_attributes: sent.map((e) => wishlistItem(e, found.get(productId(e)))),
       },
     });
+    onProgress('Checking the wishlist…');
+    check = await checkWishlist(token, name).catch(() => null);
+    if (check && check.onList < sent.length) {
+      // CardTrader may still be filling it in, so look once more before reporting a problem.
+      await new Promise((resolve) => { setTimeout(resolve, 2000); });
+      check = await checkWishlist(token, name).catch(() => check);
+    }
   }
-  return { sent, notFound };
+  return { sent, notFound, check };
 }
