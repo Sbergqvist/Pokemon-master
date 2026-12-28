@@ -50,13 +50,16 @@ test('sendWishlist creates a private wishlist of exact cards and reports the res
     'blueprints/export?expansion_id=10': { body: [{ id: 500, card_market_ids: [1, 99], fixed_properties: { collector_number: '059' } }] },
     'blueprints/export?expansion_id=13': { body: [{ id: 501, card_market_ids: [2] }] },
     wishlists: { status: 201 },
+    'wishlists?game_id=5&limit=100': { body: [{ id: 7, name: 'Old' }, { id: 8, name: 'Umbreon' }] },
+    'wishlists/8': { body: { id: 8, items: [{ quantity: 1 }, { quantity: 1 }] } },
   });
   const entries = ['holofoil', 'reverseHolofoil', 'reverseHolofoil:masterball-foil', 'holofoil:cosmos-foil'].map((v) => entry(v));
-  const { sent, notFound } = await sendWishlist('secret', 'Umbreon', entries);
+  const { sent, notFound, check } = await sendWishlist('secret', 'Umbreon', entries);
+  // CardTrader kept two of the three, which must not pass unnoticed.
+  assert.deepEqual(check, { onList: 2, wishlists: ['Umbreon', 'Old'] });
   assert.deepEqual(sent.map((e) => e.variant), ['holofoil', 'reverseHolofoil', 'reverseHolofoil:masterball-foil']);
   assert.deepEqual(notFound.map((e) => e.variant), ['holofoil:cosmos-foil']);
-  const post = calls.at(-1);
-  assert.equal(post.method, 'POST');
+  const post = calls.find((c) => c.method === 'POST');
   assert.deepEqual(JSON.parse(post.body), { deck: { game_id: 5, name: 'Umbreon', public: false, deck_items_attributes: [
     { blueprint_id: 500, quantity: 1, language: 'en', collector_number: '059', reverse: 'false' },
     { blueprint_id: 500, quantity: 1, language: 'en', collector_number: '059', reverse: 'true' },
@@ -75,4 +78,20 @@ test('nothing is created when no card matches, and a bad token is explained', as
   t.mock.restoreAll();
   fakeApi(t, { expansions: { status: 401 } });
   await assert.rejects(sendWishlist('bad', 'Umbreon', [entry('holofoil')]), /did not accept the access token/);
+});
+
+test('a wishlist that is missing, refused or unreadable is reported', async (t) => {
+  const base = {
+    expansions: { body: expansions },
+    'blueprints/export?expansion_id=10': { body: [{ id: 500, card_market_ids: [1] }] },
+  };
+  const send = () => sendWishlist('secret', 'Umbreon', [entry('holofoil')]);
+  fakeApi(t, { ...base, wishlists: {}, 'wishlists?game_id=5&limit=100': { body: [{ id: 7, name: 'Old' }] } });
+  assert.deepEqual((await send()).check, { onList: 0, wishlists: ['Old'] });
+  t.mock.restoreAll();
+  fakeApi(t, { ...base, wishlists: {} });
+  assert.equal((await send()).check, null);
+  t.mock.restoreAll();
+  fakeApi(t, { ...base, wishlists: { status: 422, body: { error: 'bad reverse' } } });
+  await assert.rejects(send(), /422.*bad reverse/);
 });
