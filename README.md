@@ -47,7 +47,8 @@ root folder).
   ([announcement](https://github.com/PokemonTCG/pokemon-tcg-data)). After that, the app can't look up new cards or
   refresh prices until it is moved to another source.
 - Exchange rates: defaults are EUR→DKK 7.46 (the krone is pegged to the euro) and an approximate USD rate.
-  *Fetch today's rates* in Settings pulls ECB rates from [frankfurter.app](https://frankfurter.app).
+  *Fetch today's rates* in Settings pulls ECB rates from [Frankfurter](https://frankfurter.dev)
+  (API v2). If that fails, the current rates stay in place and you can type your own.
 
 ### Known limitations
 
