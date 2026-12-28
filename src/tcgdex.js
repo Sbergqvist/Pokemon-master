@@ -2,6 +2,8 @@
 // This module turns its cards into the shape the rest of the app uses, including the
 // card ids of the retired Pokémon TCG API: saved collections are keyed by those ids.
 
+import { variantsOf } from './lib.js';
+
 export const API_BASE = 'https://api.tcgdex.net/v2';
 
 const PARALLEL_REQUESTS = 8;
@@ -70,13 +72,28 @@ const TCGPLAYER_VARIANTS = {
   'unlimited-holofoil': 'unlimitedHolofoil',
 };
 
-/** The app's name for a TCGdex variant, or null for special prints (stamps, jumbo, patterned foils). */
+const FINISHES = { normal: 'normal', holo: 'holofoil', reverse: 'reverseHolofoil' };
+const FIRST_EDITIONS = { normal: '1stEditionNormal', holo: '1stEditionHolofoil' };
+
+/**
+ * The app's name for a TCGdex variant: an ordinary variant ("reverseHolofoil") or a special
+ * print of one ("reverseHolofoil:masterball-foil"). Null for prints that aren't regular card
+ * size, such as jumbo cards. Records are saved under these names, so they must not change.
+ */
 function variantName({ type, subtype, size, stamp, foil }) {
-  if (subtype || foil || (size && size !== 'standard')) return null;
+  if (size && size !== 'standard') return null;
   const stamps = stamp || [];
-  if (stamps.length === 0) return { normal: 'normal', holo: 'holofoil', reverse: 'reverseHolofoil' }[type] || null;
-  if (stamps.length > 1 || stamps[0] !== '1st-edition') return null;
-  return { normal: '1stEditionNormal', holo: '1stEditionHolofoil' }[type] || null;
+  const first = stamps.includes('1st-edition');
+  const base = (first ? FIRST_EDITIONS : FINISHES)[type];
+  if (!base) return null;
+  // Every 1st Edition Base Set card is shadowless, and unlimited is the ordinary print.
+  const ordinary = !subtype || subtype === 'unlimited' || (first && subtype === 'shadowless');
+  const extras = [
+    ...(ordinary ? [] : [subtype]),
+    ...stamps.filter((x) => x !== '1st-edition').map((x) => `${x}-stamp`),
+    ...(foil ? [`${foil}-foil`] : []),
+  ];
+  return extras.length ? `${base}:${extras.join('+')}` : base;
 }
 
 function cardmarketPrices(p) {
@@ -119,6 +136,7 @@ function cardmarketOf(card, detailed) {
     };
   }
   return {
+    idProduct: base.idProduct,
     url: productUrl(base.idProduct),
     prices: cardmarketPrices(base),
     ...(Object.keys(byVariant).length ? { byVariant } : {}),
@@ -138,6 +156,53 @@ function tcgplayerOf(card, detailed) {
   return Object.keys(prices).length ? { prices } : undefined;
 }
 
+/** Prices for a special print, which Cardmarket may list in either its ordinary or its "holo" columns. */
+function specialPrices(p, reverse) {
+  const pick = (key) => (reverse ? p[`${key}-holo`] || p[key] : p[key] || p[`${key}-holo`]);
+  return { trendPrice: pick('trend'), avg30: pick('avg30'), lowPrice: pick('low'), averageSellPrice: pick('avg') };
+}
+
+/**
+ * Special prints (stamps, patterned foils and so on) that need an entry besides the ordinary ones.
+ * Some cards only exist as a special print, e.g. a promo with cosmos foil. The price data then
+ * lists it as plain "holofoil", so that entry already stands for one of the special prints.
+ */
+function specialsOf(card, ordinary, specials) {
+  const baseOf = (d) => d.name.slice(0, d.name.indexOf(':'));
+  const recorded = new Set(ordinary.map((d) => d.name));
+  const mainProduct = card.cardmarket?.idProduct;
+  const covered = new Set();
+  for (const listed of variantsOf(card)) {
+    if (recorded.has(listed)) continue;
+    let same = specials.filter((d) => baseOf(d) === listed);
+    // The two sources can disagree on the finish of a card that only has special prints.
+    if (!same.length && !ordinary.length) same = specials.filter((d) => !covered.has(d.name));
+    const stand = same.find((d) => d.pricing?.cardmarket?.idProduct === mainProduct) || same[0];
+    if (stand) covered.add(stand.name);
+  }
+
+  const out = {};
+  for (const d of specials) {
+    if (covered.has(d.name) || out[d.name]) continue;
+    const cm = d.pricing?.cardmarket;
+    const tcp = d.pricing?.tcgplayer;
+    // Sharing the ordinary card's product means the price is for that card, not this print.
+    const ownCm = cm?.idProduct && cm.idProduct !== mainProduct;
+    const reverse = baseOf(d) === 'reverseHolofoil';
+    const usd = Object.entries(tcp || {}).filter(([key, p]) => TCGPLAYER_VARIANTS[key] && p);
+    const price = (usd.find(([key]) => TCGPLAYER_VARIANTS[key] === baseOf(d)) || usd[0])?.[1];
+    const ownTcp = price && !ordinary.some((o) => tcgplayerProduct(o) === price.productId);
+    out[d.name] = {
+      url: productUrl(cm?.idProduct),
+      cardmarket: ownCm ? specialPrices(cm, reverse) : undefined,
+      tcgplayer: ownTcp ? { market: price.marketPrice, mid: price.midPrice } : undefined,
+    };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+const tcgplayerProduct = (d) => Object.values(d.pricing?.tcgplayer || {}).find((p) => p?.productId)?.productId;
+
 /** TCGdex lacks pictures of some cards. The old source's picture host still has many of those. */
 function imagesOf(card, id) {
   if (card.image) return { small: `${card.image}/low.webp`, large: `${card.image}/high.webp` };
@@ -147,14 +212,15 @@ function imagesOf(card, id) {
 
 /** Turn a full TCGdex card into the app's card shape. `setInfo` comes from the set list. */
 export function toCard(card, setInfo) {
-  const detailed = (card.variants_detailed || [])
+  const named = (card.variants_detailed || [])
     // "generated" marks a guess made for cards with no recorded variants.
     .filter((d) => d.variantId !== 'generated')
     .map((d) => ({ ...d, name: variantName(d) }))
     .filter((d) => d.name);
+  const detailed = named.filter((d) => !d.name.includes(':'));
   const id = savedCardId(card.set.id, card.localId);
   const variants = [...new Set(detailed.map((d) => d.name))];
-  return {
+  const out = {
     id,
     name: card.name,
     number: RENUMBERED[card.set.id] ? id.slice(id.indexOf('-') + 1).replace(/_.*$|[a-z]$/, '') : cardNumber(card.set.id, card.localId),
@@ -173,6 +239,8 @@ export function toCard(card, setInfo) {
     cardmarket: cardmarketOf(card, detailed),
     tcgplayer: tcgplayerOf(card, detailed),
   };
+  out.special = specialsOf(out, detailed, named.filter((d) => d.name.includes(':')));
+  return out;
 }
 
 // ---------- requests ----------
