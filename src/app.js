@@ -1,11 +1,12 @@
 import {
-  API_BASE, DEFAULT_SETTINGS, PRICE_SOURCES, VARIANT_LABELS, CONDITIONS,
-  buildQuery, guessDexNumber, expandEntries, effectivePrice, marketPriceDkk,
+  DEFAULT_SETTINGS, PRICE_SOURCES, VARIANT_LABELS, CONDITIONS,
+  guessDexNumber, expandEntries, effectivePrice, marketPriceDkk,
   summarize, formatDkk, shopUrl, toCsv, keepRecordedCards,
 } from './lib.js';
+import { createClient } from './tcgdex.js';
 
 const STORAGE_KEY = 'pokemon-master-set:v1';
-const CARD_FIELDS = 'id,name,supertype,number,rarity,artist,set,images,cardmarket,tcgplayer,nationalPokedexNumbers';
+const NAME_SAMPLE = 24; // cards to look at when working out which Pokémon a name means
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -33,37 +34,32 @@ const ui = { filter: 'all', text: '', sort: 'release', view: 'grid' };
 
 // ---------- API ----------
 
-async function apiCards(q) {
-  const cards = [];
-  for (let page = 1; ; page++) {
-    const url = `${API_BASE}/cards?q=${encodeURIComponent(q)}&page=${page}&pageSize=250&select=${CARD_FIELDS}`;
-    const headers = store.settings.apiKey ? { 'X-Api-Key': store.settings.apiKey } : {};
-    const res = await fetch(url, { headers });
-    if (!res.ok) throw new Error(`Pokémon TCG API responded ${res.status}`);
-    const body = await res.json();
-    cards.push(...body.data);
-    if (cards.length >= body.totalCount || body.data.length === 0) break;
-  }
-  return cards;
-}
+const newClient = () => createClient((done, total) => setStatus(`Fetching cards… ${done} of ${total}`));
 
 /** Resolve the user's input to a project: every card of that Pokémon. */
 async function fetchProject(input) {
+  const client = newClient();
   const term = input.trim();
-  if (/^\d+$/.test(term)) {
-    const cards = await apiCards(buildQuery(term));
-    if (!cards.length) throw new Error(`No cards found for Pokédex #${term}`);
-    return { id: `dex-${Number(term)}`, label: labelFor(cards, Number(term)), query: buildQuery(term), cards };
-  }
-  const byName = await apiCards(buildQuery(term));
-  if (!byName.length) throw new Error(`No cards found for "${term}"`);
-  const dex = guessDexNumber(byName, term);
+  let dex = /^\d+$/.test(term) ? Number(term) : null;
   if (dex == null) {
-    return { id: `name-${term.toLowerCase()}`, label: term, query: buildQuery(term), cards: byName };
+    dex = guessDexNumber(await client.cardsByName(term, NAME_SAMPLE), term);
+    if (dex == null) {
+      const cards = await client.cardsByName(term);
+      if (!cards.length) throw new Error(`No cards found for "${term}"`);
+      return { id: `name-${term.toLowerCase()}`, label: term, cards };
+    }
   }
-  const q = buildQuery(String(dex));
-  const cards = await apiCards(q);
-  return { id: `dex-${dex}`, label: labelFor(cards, dex), query: q, cards };
+  const cards = await client.cardsByDex(dex);
+  if (!cards.length) throw new Error(`No cards found for Pokédex #${dex}`);
+  return { id: `dex-${dex}`, label: labelFor(cards, dex), cards };
+}
+
+/** Fetch a saved project's cards again. Its id says what it was a search for. */
+async function refetchCards(p) {
+  const [, kind, value] = p.id.match(/^(dex|name)-(.*)$/s);
+  const cards = await (kind === 'dex' ? newClient().cardsByDex(Number(value)) : newClient().cardsByName(value));
+  if (!cards.length) throw new Error(`No cards found for ${p.label}. Your saved list was not changed.`);
+  return cards;
 }
 
 function labelFor(cards, dex) {
@@ -101,7 +97,7 @@ async function refreshActive() {
   setStatus('Refreshing card list and prices…');
   setBusy(true);
   try {
-    p.cards = keepRecordedCards(await apiCards(p.query), p.cards, p.collection);
+    p.cards = keepRecordedCards(await refetchCards(p), p.cards, p.collection);
     p.fetchedAt = new Date().toISOString();
     save();
     setStatus(`Updated ${p.cards.length} cards.`);
@@ -114,8 +110,8 @@ async function refreshActive() {
 }
 
 function friendlyError(err) {
-  if (err instanceof TypeError) return 'Could not reach the Pokémon TCG API. Check your connection and try again.';
-  if (/429/.test(err.message)) return 'Rate limited by the Pokémon TCG API. Wait a minute or add a free API key in Settings.';
+  if (err instanceof TypeError) return 'Could not reach the card service (TCGdex). Check your connection and try again.';
+  if (err.status === 429) return 'The card service (TCGdex) is limiting requests. Wait a minute and try again.';
   return err.message;
 }
 
@@ -313,7 +309,6 @@ function openSettings() {
   $('#st-usd').value = s.usdToDkk;
   $('#st-source').value = s.priceSource;
   $('#st-vat').checked = s.usImportVat;
-  $('#st-key').value = s.apiKey;
   $('#st-links').value = s.shopLinks.map((l) => `${l.name} | ${l.url}`).join('\n');
   $('#settings-dialog').returnValue = '';
   $('#settings-dialog').showModal();
@@ -330,7 +325,6 @@ function saveSettings() {
     usdToDkk: Number($('#st-usd').value) || DEFAULT_SETTINGS.usdToDkk,
     priceSource: $('#st-source').value,
     usImportVat: $('#st-vat').checked,
-    apiKey: $('#st-key').value.trim(),
     shopLinks: links,
   };
   save();

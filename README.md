@@ -41,8 +41,9 @@ root folder).
 
 ## Data sources
 
-- Card data and prices: [Pokémon TCG API](https://pokemontcg.io). It works without a key, but a free key from
-  [dev.pokemontcg.io](https://dev.pokemontcg.io) gives higher rate limits. Enter it in Settings.
+- Card data and prices: [TCGdex](https://tcgdex.dev), a free, open-source card database. It needs no key and passes on
+  Cardmarket (EUR) and TCGplayer (USD) prices. It replaces the Pokémon TCG API, which
+  [goes offline on March 1, 2027](https://github.com/PokemonTCG/pokemon-tcg-data).
 - Exchange rates: defaults are EUR→DKK 7.46 (the krone is pegged to the euro) and an approximate USD rate.
   *Fetch today's rates* in Settings pulls ECB rates from [frankfurter.app](https://frankfurter.app).
 
@@ -53,6 +54,8 @@ root folder).
   variant. Older sets sometimes list one that wasn't actually printed; mark those as excluded.
 - If a refresh changes a card's variants, your saved records stay visible. A record is shown under the matching new
   variant (e.g. Normal becomes Holo), or as its own entry when there is no single clear match.
+- TCGdex has no entry for a few alternate-art promos (e.g. *Guardians Rising 19a*). Ones you have already recorded
+  stay in your list with their last known price.
 - Cardmarket gives one price for "non-reverse" and one for reverse holo. So 1st Edition and Unlimited prints of
   the same card show the same Cardmarket price. Use *My price* for those, or switch the price source to TCGplayer.
 
@@ -62,5 +65,6 @@ root folder).
 npm test   # unit tests for the pricing / variant / summary logic (Node 18+)
 ```
 
-- `src/lib.js`: pure logic (queries, variants, pricing, totals, CSV)
-- `src/app.js`: UI, storage and API calls
+- `src/lib.js`: pure logic (variants, pricing, totals, CSV)
+- `src/tcgdex.js`: card source: requests, and conversion of card ids, variants and prices
+- `src/app.js`: UI and storage
