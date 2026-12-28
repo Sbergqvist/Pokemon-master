@@ -383,8 +383,8 @@ function openNextCard() {
 }
 
 function sentMessage(name, sent, check) {
-  if (!sent) return 'No wishlist was made, because CardTrader has none of these cards.';
-  const where = 'On CardTrader, open your profile and then Wishlist.';
+  if (!sent) return 'No wishlist was made, because none of these cards can go on one.';
+  const where = 'On CardTrader, open your profile and then Wishlist. If it isn’t there, try switching the game to Pokémon.';
   if (!check) return `CardTrader accepted ${sent} cards, but the app could not check the result. ${where} Look for “${name}”.`;
   if (!check.onList) {
     const others = check.wishlists.length ? `The Pokémon wishlists it does have: ${check.wishlists.join(', ')}.` : 'It has no Pokémon wishlists.';
@@ -405,11 +405,12 @@ async function sendToCardTrader() {
     localStorage.setItem(CARDTRADER_KEY, token);
     // The time keeps two sends on one day apart.
     const name = `${activeProject().label} ${new Date().toLocaleString('sv-SE').slice(0, 16)}`;
-    const { sent, notFound, check } = await sendWishlist(token, name, buyShown, (msg) => { status.textContent = msg; });
-    const missed = notFound.map((e) => `${e.card.name} ${variantLabel(e.variant)} (${e.card.set?.name} ${e.card.number})`).join(', ');
+    const { sent, unclear, notFound, check } = await sendWishlist(token, name, buyShown, (msg) => { status.textContent = msg; });
+    const names = (list) => list.map((e) => `${e.card.name} ${variantLabel(e.variant)} (${e.card.set?.name} ${e.card.number})`).join(', ');
     status.textContent = [
       sentMessage(name, sent.length, check),
-      missed && `Not found there: ${missed}.`,
+      unclear.length && `Not sent, because a CardTrader wishlist can’t tell them from another version in the same set: ${names(unclear)}. Buy these from the list above.`,
+      notFound.length && `Not found there: ${names(notFound)}.`,
     ].filter(Boolean).join(' ');
   } catch (err) {
     status.textContent = err instanceof TypeError ? 'Could not reach CardTrader. Check your connection and try again.' : err.message;
