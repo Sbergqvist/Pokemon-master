@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS, expandEntries, marketPriceDkk } from '../src/lib.js';
+import { DEFAULT_SETTINGS, cardmarketBuyUrl, expandEntries, marketPriceDkk, variantLabel } from '../src/lib.js';
 import { createClient, savedCardId, toCard } from '../src/tcgdex.js';
 
 const settings = { ...DEFAULT_SETTINGS, eurToDkk: 7.5, usdToDkk: 7 };
@@ -32,12 +32,14 @@ test('card ids match the ones in saved collections', () => {
   ]) assert.equal(savedCardId(set, number), saved);
 });
 
-test('toCard keeps ordinary variants, leaves out special prints, and prices each', () => {
+test('toCard lists ordinary variants and special prints, leaves out jumbo cards, and prices each', () => {
   const card = toCard(common, setInfo);
   assert.equal(card.id, 'sv8-60');
   assert.equal(card.number, '60');
   assert.deepEqual(card.set, { id: 'sv8', name: 'Surging Sparks', series: 'Scarlet & Violet', releaseDate: '2024/11/08', printedTotal: 191 });
-  assert.deepEqual(expandEntries([card]).map((e) => e.key), ['sv8-60|holofoil', 'sv8-60|reverseHolofoil']);
+  assert.deepEqual(expandEntries([card]).map((e) => e.key), ['sv8-60|holofoil', 'sv8-60|holofoil:cosmos-foil', 'sv8-60|reverseHolofoil']);
+  assert.equal(marketPriceDkk(card, 'holofoil:cosmos-foil', settings), 375);
+  assert.equal(cardmarketBuyUrl({ card, variant: 'holofoil:cosmos-foil' }), 'https://www.cardmarket.com/en/Pokemon/Products?idProduct=2&language=1');
   assert.equal(marketPriceDkk(card, 'holofoil', settings), 30);
   assert.equal(marketPriceDkk(card, 'reverseHolofoil', settings), 67.5);
   assert.equal(marketPriceDkk(card, 'holofoil', { ...settings, priceSource: 'tcp-market', usImportVat: false }), 35);
@@ -55,7 +57,7 @@ test('variants come from the card data when there are no TCGplayer prices', () =
   const card = toCard({ ...common, variants_detailed }, setInfo);
   const priced = expandEntries([card]).map((e) => [e.variant, marketPriceDkk(card, e.variant, settings)]);
   // Normal and reverse holo are separate Cardmarket products here, with their own prices.
-  assert.deepEqual(priced, [['normal', 15], ['holofoil', 30], ['reverseHolofoil', 75], ['1stEditionHolofoil', 30]]);
+  assert.deepEqual(priced, [['normal', 15], ['holofoil', 30], ['holofoil:pre-release-stamp', null], ['reverseHolofoil', 75], ['1stEditionHolofoil', 30]]);
 });
 
 test('a card with no recorded variants or prices still gets one sensible entry', () => {
@@ -74,6 +76,37 @@ test('reverse holo is listed when recorded, but not guessed from a price nobody 
   const promo = { ...common, rarity: 'Promo', variants_detailed: [{ type: 'normal', variantId: 'generated' }],
     pricing: { cardmarket: { ...cm(1, 4, 9), 'low-holo': null }, tcgplayer: null } };
   assert.deepEqual(expandEntries([toCard(promo, setInfo)]).map((e) => e.variant), ['normal']);
+});
+
+test('a card that only exists as a special print is not listed twice', () => {
+  const list = (variants_detailed, tcgplayer = null) => expandEntries([toCard({
+    ...common, variants_detailed, pricing: { cardmarket: { ...cm(1, 4), 'low-holo': null }, tcgplayer },
+  }, setInfo)]).map((e) => e.variant);
+  const holofoil = tcp({ holofoil: { marketPrice: 5 } });
+  const cosmos = { type: 'holo', foil: 'cosmos', variantId: 'a', pricing: { cardmarket: cm(1, 4), tcgplayer: holofoil } };
+  const stamped = { type: 'holo', stamp: ['winner'], variantId: 'b', pricing: { cardmarket: cm(2, 9) } };
+  assert.deepEqual(list([cosmos], holofoil), ['holofoil']);
+  // The entry that is already listed is the one sharing the card's own product.
+  assert.deepEqual(list([stamped, cosmos], holofoil), ['holofoil', 'holofoil:winner-stamp']);
+  // TCGplayer calls it holo, TCGdex calls it normal: still one card.
+  assert.deepEqual(list([{ ...cosmos, type: 'normal', foil: undefined, stamp: ['30th-anniversary'] }], holofoil), ['holofoil']);
+});
+
+test('a special print has its own price or none, and its own record', () => {
+  const variants_detailed = [
+    { type: 'normal', variantId: 'a', pricing: { cardmarket: cm(1, 4) } },
+    { type: 'normal', stamp: ['set-logo'], variantId: 'b', pricing: { cardmarket: cm(1, 4) } },
+    { type: 'reverse', foil: 'masterball', variantId: 'c', pricing: { cardmarket: { ...cm(3, 0, 80), low: 30 } } },
+  ];
+  const card = toCard({ ...common, variants_detailed }, setInfo);
+  const collection = { 'sv8-60|normal': { owned: true } };
+  assert.deepEqual(expandEntries([card], collection).map((e) => [e.variant, marketPriceDkk(card, e.variant, settings), !!collection[e.key]]), [
+    ['normal', 30, true], ['normal:set-logo-stamp', null, false], ['reverseHolofoil:masterball-foil', 600, false],
+  ]);
+  assert.equal(variantLabel('reverseHolofoil:masterball-foil'), 'Reverse Holo · Master Ball Foil');
+  // Owning a print the source later drops must not tick a different one.
+  const gone = { 'sv8-60|normal:winner-stamp': { owned: true } };
+  assert.deepEqual(expandEntries([card], gone).filter((e) => gone[e.key]).map((e) => e.variant), ['normal:winner-stamp']);
 });
 
 /** Replace fetch with canned answers by path; a list of answers is used up in order. */

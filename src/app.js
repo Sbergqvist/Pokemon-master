@@ -1,5 +1,5 @@
 import {
-  DEFAULT_SETTINGS, PRICE_SOURCES, VARIANT_LABELS, CONDITIONS,
+  DEFAULT_SETTINGS, PRICE_SOURCES, variantLabel, baseVariant, CONDITIONS,
   guessDexNumber, expandEntries, effectivePrice, marketPriceDkk,
   summarize, formatDkk, shopUrl, buyList, cardmarketBuyUrl, toCsv, dkkRateUrl, parseDkkRate, keepRecordedCards,
 } from './lib.js';
@@ -151,7 +151,7 @@ function visibleEntries(entries, collection) {
     if (ui.filter === 'missing' && st.owned) return false;
     if (ui.filter === 'owned' && !st.owned) return false;
     if (!text) return true;
-    const hay = `${e.card.name} ${e.card.set?.name} ${e.card.set?.series} ${e.card.rarity} ${VARIANT_LABELS[e.variant] || e.variant} ${e.card.number} ${st.note || ''}`;
+    const hay = `${e.card.name} ${e.card.set?.name} ${e.card.set?.series} ${e.card.rarity} ${variantLabel(e.variant)} ${e.card.number} ${st.note || ''}`;
     return hay.toLowerCase().includes(text);
   });
   if (ui.sort !== 'release') {
@@ -227,8 +227,8 @@ function cardTile(entry, st) {
     <label class="tile-own"><input type="checkbox" data-action="toggle"> Owned</label>`;
   el.querySelector('img').src = card.images?.small || '';
   el.querySelector('img').alt = `${card.name} ${card.set?.name} ${card.number}`;
-  el.querySelector('.badge').textContent = VARIANT_LABELS[variant] || variant;
-  el.querySelector('.badge').dataset.variant = variant;
+  el.querySelector('.badge').textContent = variantLabel(variant);
+  el.querySelector('.badge').dataset.variant = baseVariant(variant);
   el.querySelector('.tile-name').textContent = card.name;
   el.querySelector('.tile-set').textContent =
     `${card.set?.name} · ${card.number}/${card.set?.printedTotal ?? '?'} · ${card.rarity || 'No rarity'}`;
@@ -254,7 +254,7 @@ function openCardDialog(key) {
 
   $('#cd-img').src = card.images?.large || card.images?.small || '';
   $('#cd-img').alt = card.name;
-  $('#cd-title').textContent = `${card.name} — ${VARIANT_LABELS[variant] || variant}`;
+  $('#cd-title').textContent = `${card.name} — ${variantLabel(variant)}`;
   $('#cd-meta').textContent =
     `${card.set?.series} · ${card.set?.name} (${card.set?.releaseDate}) · #${card.number}/${card.set?.printedTotal ?? '?'} · ${card.rarity || 'No rarity'}${card.artist ? ` · Illus. ${card.artist}` : ''}`;
 
@@ -351,7 +351,7 @@ function buyRow(entry) {
     <label class="check"><input type="checkbox"> Ordered</label>`;
   const a = li.querySelector('a');
   a.href = cardmarketBuyUrl(entry);
-  a.textContent = `${card.name} · ${VARIANT_LABELS[variant] || variant} · ${card.set?.name} ${card.number}`;
+  a.textContent = `${card.name} · ${variantLabel(variant)} · ${card.set?.name} ${card.number}`;
   li.querySelector('.buy-price').textContent = formatDkk(price);
   return li;
 }

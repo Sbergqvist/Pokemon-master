@@ -1,7 +1,7 @@
 # Pokémon Master Set tracker (DKK)
 
 A small browser app for collecting a **master set of one Pokémon**: every English card of it, in every printed
-variant (normal, holo, reverse holo, 1st edition…). All prices are shown in **Danish kroner**.
+variant (normal, holo, reverse holo, 1st edition…) and special print (Poké Ball, Master Ball, stamped…). All prices are shown in **Danish kroner**.
 
 ## What it does
 
@@ -54,6 +54,8 @@ root folder).
 ### Known limitations
 
 - The API covers **English** cards only. Japanese prints aren't listed.
+- Special prints are the ones TCGdex records. Jumbo cards are left out. A special print without a price of its own shows
+  no price, rather than the ordinary card's. Exclude any you don't count, such as error cards or tournament prizes.
 - Variant detection is based on which variants have price data. Very new or obscure cards may be missing a
   variant. Older sets sometimes list one that wasn't actually printed; mark those as excluded.
 - If a refresh changes a card's variants, your saved records stay visible. A record is shown under the matching new

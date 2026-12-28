@@ -52,6 +52,24 @@ export const VARIANT_LABELS = {
 
 const VARIANT_ORDER = Object.keys(VARIANT_LABELS);
 
+const SPECIAL_WORDS = {
+  pokeball: 'Poké Ball', masterball: 'Master Ball', friendball: 'Friend Ball', eb: 'EB', wotc: 'WotC', gamestop: 'GameStop',
+  mcdonalds: "McDonald's", pokemon: 'Pokémon',
+};
+
+/** The ordinary variant a special print is based on: "holofoil:cosmos-foil" -> "holofoil". */
+export const baseVariant = (v) => v.split(':')[0];
+const isSpecial = (v) => v.includes(':');
+
+/** Display name, e.g. "reverseHolofoil:masterball-foil" -> "Reverse Holo · Master Ball Foil". */
+export function variantLabel(v) {
+  const [base, special] = v.split(':');
+  const label = VARIANT_LABELS[base] || base;
+  if (!special) return label;
+  const words = (part) => part.split('-').map((w) => SPECIAL_WORDS[w] || w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  return `${label} · ${special.split('+').map(words).join(', ')}`;
+}
+
 export const CONDITIONS = ['', 'MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
 
 /**
@@ -87,14 +105,15 @@ export function variantsOf(card) {
       keys.push('reverseHolofoil');
     }
   }
-  // TCGplayer sometimes has no price for a reverse holo that does exist.
-  if (card.variants?.includes('reverseHolofoil') && !keys.includes('reverseHolofoil')) keys.push('reverseHolofoil');
-  return keys.sort((a, b) => rank(a) - rank(b));
+  // TCGplayer sometimes has no price for a reverse holo or 1st Edition that does exist.
+  for (const v of card.variants || []) if (printOf(v) !== printOf('normal') && !keys.includes(v)) keys.push(v);
+  keys.push(...Object.keys(card.special || {}));
+  return keys.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
 }
 
 function rank(v) {
-  const i = VARIANT_ORDER.indexOf(v);
-  return i === -1 ? 99 : i;
+  const i = VARIANT_ORDER.indexOf(baseVariant(v));
+  return (i === -1 ? 99 : i) + (isSpecial(v) ? 0.5 : 0);
 }
 
 /** True if a saved record holds anything the user entered (unticking leaves { owned: false }). */
@@ -116,8 +135,9 @@ function recordedVariants(collection) {
 }
 
 // Compare variants by what the name says rather than by exact name, since names
-// differ between card sources. Reverse holo and 1st Edition are always separate prints.
-const printOf = (v) => `${/reverse/i.test(v)}|${/1st|first/i.test(v)}`;
+// differ between card sources. Reverse holo and 1st Edition are always separate prints,
+// and a special print only ever matches itself.
+const printOf = (v) => isSpecial(v) ? v : `${/reverse/i.test(v)}|${/1st|first/i.test(v)}`;
 const finishOf = (v) => `${printOf(v)}|${/holo|foil/i.test(v)}`;
 
 /**
@@ -191,12 +211,14 @@ function numberSortKey(n) {
 export function marketPriceDkk(card, variant, settings) {
   const src = settings.priceSource;
   if (src === 'tcp-market') {
-    const p = card.tcgplayer?.prices?.[variant];
+    const p = isSpecial(variant) ? card.special?.[variant]?.tcgplayer : card.tcgplayer?.prices?.[variant];
     const usd = p?.market ?? p?.mid ?? null;
     if (!usd) return null;
     return usd * settings.usdToDkk * (settings.usImportVat ? 1.25 : 1);
   }
-  const cm = card.cardmarket?.byVariant?.[variant] || card.cardmarket?.prices;
+  // A special print's price is its own or unknown, never the ordinary card's.
+  const cm = isSpecial(variant) ? card.special?.[variant]?.cardmarket
+    : card.cardmarket?.byVariant?.[variant] || card.cardmarket?.prices;
   if (!cm) return null;
   const rev = variant === 'reverseHolofoil';
   const pick = {
@@ -277,8 +299,8 @@ export function buyList(entries, collection, settings, limitDkk = null) {
 
 /** Cardmarket page for exactly this print, showing English copies, or a search if the page isn't known. */
 export function cardmarketBuyUrl({ card, variant }) {
-  const own = card.cardmarket?.byVariant?.[variant]?.url;
-  const page = own || card.cardmarket?.url;
+  const own = isSpecial(variant) ? card.special?.[variant]?.url : card.cardmarket?.byVariant?.[variant]?.url;
+  const page = own || (isSpecial(variant) ? undefined : card.cardmarket?.url);
   if (!page) return shopUrl('https://www.cardmarket.com/en/Pokemon/Products/Search?searchString={q}', card);
   const url = new URL(page);
   url.searchParams.set('language', '1');
@@ -303,7 +325,7 @@ export function toCsv(entries, collection, settings) {
     const p = effectivePrice(e, st, settings);
     rows.push([
       e.card.set?.name, e.card.set?.releaseDate, `${e.card.number}/${e.card.set?.printedTotal ?? ''}`,
-      e.card.name, e.card.rarity, VARIANT_LABELS[e.variant] || e.variant,
+      e.card.name, e.card.rarity, variantLabel(e.variant),
       st.owned ? 'yes' : 'no', st.ordered ? 'yes' : 'no', st.condition || '', num(st.paid), num(p.value), p.source, st.note || '', e.card.id,
     ]);
   }
