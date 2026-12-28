@@ -44,7 +44,8 @@ root folder).
 - Card data and prices: [Pokémon TCG API](https://pokemontcg.io). It works without a key, but a free key from
   [dev.pokemontcg.io](https://dev.pokemontcg.io) gives higher rate limits. Enter it in Settings.
 - Exchange rates: defaults are EUR→DKK 7.46 (the krone is pegged to the euro) and an approximate USD rate.
-  *Fetch today's rates* in Settings pulls ECB rates from [frankfurter.app](https://frankfurter.app).
+  *Fetch today's rates* in Settings pulls ECB rates from [Frankfurter](https://frankfurter.dev)
+  (API v2). If that fails, the current rates stay in place and you can type your own.
 
 ### Known limitations
 
