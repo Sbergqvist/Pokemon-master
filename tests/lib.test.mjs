@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_SETTINGS, buildQuery, guessDexNumber, variantsOf, expandEntries,
-  marketPriceDkk, effectivePrice, summarize, shopUrl, toCsv,
+  marketPriceDkk, effectivePrice, summarize, shopUrl, toCsv, keepRecordedCards,
 } from '../src/lib.js';
 
 const settings = { ...DEFAULT_SETTINGS, eurToDkk: 7.5, usdToDkk: 7 };
@@ -85,4 +85,65 @@ test('shopUrl and CSV', () => {
   const csv = toCsv(expandEntries([umbreonV]), { 'swsh7-94|holofoil': { owned: true, paid: 12.5, note: 'DBA; Odense' } }, settings);
   const [, row] = csv.split('\n');
   assert.equal(row, 'Evolving Skies;2021/08/27;94/203;Umbreon V;Rare Holo V;Holo;yes;;12,50;30,00;market;"DBA; Odense";swsh7-94');
+});
+
+// ---------- saved records must survive a refresh ----------
+
+const withPrices = (...variants) => ({
+  ...umbreonV, id: 'a-1', tcgplayer: { prices: Object.fromEntries(variants.map((v) => [v, { market: 5 }])) },
+});
+/** [key, variant, owned] for each entry shown after a refresh. */
+const shown = (card, collection) => expandEntries([card], collection)
+  .map((e) => [e.key, e.variant, !!collection[e.key]?.owned]);
+
+test('an owned card stays owned when its variant changes from normal to holo', () => {
+  const collection = { 'a-1|normal': { owned: true, paid: 20 } };
+  assert.deepEqual(shown(withPrices('normal'), collection), [['a-1|normal', 'normal', true]]);
+
+  const entries = expandEntries([withPrices('holofoil')], collection);
+  assert.deepEqual(entries.map((e) => [e.key, e.variant]), [['a-1|normal', 'holofoil']]);
+  const s = summarize(entries, collection, settings);
+  assert.deepEqual([s.total, s.owned, s.spent, s.remainingCost], [1, 1, 20, 0]);
+  assert.match(toCsv(entries, collection, settings), /;Holo;yes;/);
+  // The saved data is only read, so the record lines up again if the source reverts.
+  assert.deepEqual(collection, { 'a-1|normal': { owned: true, paid: 20 } });
+});
+
+test('owned variants survive the card source renaming its variants', () => {
+  const card = withPrices('regular', 'holo', 'reverse-holo', 'first-edition-holo');
+  assert.deepEqual(shown(card, {
+    'a-1|holofoil': { owned: true }, 'a-1|reverseHolofoil': { owned: true },
+  }).sort(), [
+    ['a-1|first-edition-holo', 'first-edition-holo', false],
+    ['a-1|holofoil', 'holo', true],
+    ['a-1|regular', 'regular', false],
+    ['a-1|reverseHolofoil', 'reverse-holo', true],
+  ]);
+});
+
+test('an owned variant with no clear match is kept as its own entry', () => {
+  // A reverse holo is a different print, so owning the normal card must not tick it.
+  assert.deepEqual(shown(withPrices('reverseHolofoil'), { 'a-1|normal': { owned: true } }), [
+    ['a-1|normal', 'normal', true], ['a-1|reverseHolofoil', 'reverseHolofoil', false],
+  ]);
+  // Both current variants already have their own record.
+  assert.deepEqual(shown(withPrices('holofoil'), { 'a-1|normal': { owned: true }, 'a-1|holofoil': { owned: true } }), [
+    ['a-1|normal', 'normal', true], ['a-1|holofoil', 'holofoil', true],
+  ]);
+});
+
+test('leftover records do not hide or invent cards', () => {
+  // Unticking a card leaves { owned: false } behind.
+  assert.deepEqual(shown(withPrices('holofoil'), { 'a-1|normal': { owned: false } }), [['a-1|holofoil', 'holofoil', false]]);
+  // Excluding one variant must not exclude another.
+  const collection = { 'a-1|normal': { excluded: true } };
+  const s = summarize(expandEntries([withPrices('holofoil')], collection), collection, settings);
+  assert.deepEqual([s.total, s.excluded], [1, 1]);
+});
+
+test('keepRecordedCards keeps cards with records that a refresh no longer returns', () => {
+  const old = [umbreonV, umbreonCommon, noTcp];
+  const collection = { 'swsh7-94|holofoil': { owned: true }, 'x-1|normal': { owned: false } };
+  assert.deepEqual(keepRecordedCards([umbreonCommon], old, collection).map((c) => c.id), ['sv8-60', 'swsh7-94']);
+  assert.deepEqual(keepRecordedCards([umbreonV], undefined, {}), [umbreonV]);
 });
