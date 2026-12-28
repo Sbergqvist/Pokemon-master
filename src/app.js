@@ -1,7 +1,7 @@
 import {
   DEFAULT_SETTINGS, PRICE_SOURCES, VARIANT_LABELS, CONDITIONS,
   guessDexNumber, expandEntries, effectivePrice, marketPriceDkk,
-  summarize, formatDkk, shopUrl, toCsv, keepRecordedCards,
+  summarize, formatDkk, shopUrl, toCsv, dkkRateUrl, parseDkkRate, keepRecordedCards,
 } from './lib.js';
 import { createClient } from './tcgdex.js';
 
@@ -336,15 +336,16 @@ async function fetchLiveRates() {
   btn.disabled = true;
   try {
     const [eur, usd] = await Promise.all(['EUR', 'USD'].map(async (from) => {
-      const res = await fetch(`https://api.frankfurter.app/latest?from=${from}&to=DKK`);
+      const res = await fetch(dkkRateUrl(from), { signal: AbortSignal.timeout(10000) });
       if (!res.ok) throw new Error(res.status);
-      return (await res.json()).rates.DKK;
+      return parseDkkRate(await res.json(), from);
     }));
     $('#st-eur').value = eur;
     $('#st-usd').value = usd;
     btn.textContent = 'Rates updated ✓';
   } catch {
-    btn.textContent = 'Could not fetch rates';
+    // The inputs keep their current values, so the rates can still be typed in.
+    btn.textContent = 'Could not fetch rates. Enter them above, or try again';
   } finally {
     btn.disabled = false;
   }

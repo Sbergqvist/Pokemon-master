@@ -1,5 +1,8 @@
 // Pure helpers: no DOM, no network. Shared by the app and the tests.
 
+// ECB reference rates. Frankfurter's v1 API is deprecated; docs: https://frankfurter.dev
+export const RATES_API = 'https://api.frankfurter.dev/v2/providers/ecb/rate';
+
 // Default exchange rates. DKK is pegged to EUR (ERM II, central rate 7.46038),
 // so the EUR rate barely moves; the USD rate is only an approximation.
 export const DEFAULT_SETTINGS = {
@@ -12,6 +15,23 @@ export const DEFAULT_SETTINGS = {
     { name: 'Cardmarket', url: 'https://www.cardmarket.com/en/Pokemon/Products/Search?searchString={q}' },
   ],
 };
+
+/** Lookup URL for one currency's rate in DKK. */
+export function dkkRateUrl(base) {
+  return `${RATES_API}/${base}/DKK`;
+}
+
+/**
+ * Read the rate from a response like {"date": "…", "base": "EUR", "quote": "DKK", "rate": 7.46}.
+ * Rounded to 4 decimals because the settings inputs use step="0.0001" and the
+ * form won't submit with a finer value. Throws if the response isn't the pair asked for.
+ */
+export function parseDkkRate(data, base) {
+  const rate = data?.base === base && data?.quote === 'DKK' && typeof data.rate === 'number'
+    ? Number(data.rate.toFixed(4)) : NaN;
+  if (!(rate > 0 && Number.isFinite(rate))) throw new Error(`Unexpected ${base} rate response`);
+  return rate;
+}
 
 export const PRICE_SOURCES = {
   'cm-trend': 'Cardmarket trend (EUR)',
@@ -62,10 +82,13 @@ export function variantsOf(card) {
     const foil = /holo|ultra|secret|illustration|hyper|rainbow|amazing|radiant|double|shiny|special/i;
     keys = [foil.test(card.rarity || '') ? 'holofoil' : 'normal'];
     const cm = card.cardmarket?.prices;
-    if (cm && (cm.reverseHoloTrend > 0 || cm.reverseHoloSell > 0) && !keys.includes('reverseHolofoil')) {
+    // A null low price means nobody lists a reverse holo, so its trend is only noise.
+    if (cm && cm.reverseHoloLow !== null && (cm.reverseHoloTrend > 0 || cm.reverseHoloSell > 0) && !keys.includes('reverseHolofoil')) {
       keys.push('reverseHolofoil');
     }
   }
+  // TCGplayer sometimes has no price for a reverse holo that does exist.
+  if (card.variants?.includes('reverseHolofoil') && !keys.includes('reverseHolofoil')) keys.push('reverseHolofoil');
   return keys.sort((a, b) => rank(a) - rank(b));
 }
 

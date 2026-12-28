@@ -133,6 +133,13 @@ function tcgplayerOf(card, detailed) {
   return Object.keys(prices).length ? { prices } : undefined;
 }
 
+/** TCGdex lacks pictures of some cards. The old source's picture host still has many of those. */
+function imagesOf(card, id) {
+  if (card.image) return { small: `${card.image}/low.webp`, large: `${card.image}/high.webp` };
+  const old = `https://images.pokemontcg.io/${id.replace('-', '/')}`;
+  return { small: `${old}.png`, large: `${old}_hires.png` };
+}
+
 /** Turn a full TCGdex card into the app's card shape. `setInfo` comes from the set list. */
 export function toCard(card, setInfo) {
   const detailed = (card.variants_detailed || [])
@@ -156,7 +163,7 @@ export function toCard(card, setInfo) {
       releaseDate: setInfo?.releaseDate?.replaceAll('-', '/'),
       printedTotal: card.set.cardCount?.official || undefined,
     },
-    images: card.image ? { small: `${card.image}/low.webp`, large: `${card.image}/high.webp` } : undefined,
+    images: imagesOf(card, id),
     variants: variants.length ? variants : undefined,
     cardmarket: cardmarketOf(card, detailed),
     tcgplayer: tcgplayerOf(card, detailed),

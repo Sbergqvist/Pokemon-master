@@ -45,7 +45,8 @@ root folder).
   Cardmarket (EUR) and TCGplayer (USD) prices. It replaces the Pokémon TCG API, which
   [goes offline on March 1, 2027](https://github.com/PokemonTCG/pokemon-tcg-data).
 - Exchange rates: defaults are EUR→DKK 7.46 (the krone is pegged to the euro) and an approximate USD rate.
-  *Fetch today's rates* in Settings pulls ECB rates from [frankfurter.app](https://frankfurter.app).
+  *Fetch today's rates* in Settings pulls ECB rates from [Frankfurter](https://frankfurter.dev)
+  (API v2). If that fails, the current rates stay in place and you can type your own.
 
 ### Known limitations
 

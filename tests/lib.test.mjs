@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_SETTINGS, guessDexNumber, variantsOf, expandEntries,
   marketPriceDkk, effectivePrice, summarize, shopUrl, toCsv, keepRecordedCards,
+  dkkRateUrl, parseDkkRate,
 } from '../src/lib.js';
 
 const settings = { ...DEFAULT_SETTINGS, eurToDkk: 7.5, usdToDkk: 7 };
@@ -79,6 +80,23 @@ test('shopUrl and CSV', () => {
   const csv = toCsv(expandEntries([umbreonV]), { 'swsh7-94|holofoil': { owned: true, paid: 12.5, note: 'DBA; Odense' } }, settings);
   const [, row] = csv.split('\n');
   assert.equal(row, 'Evolving Skies;2021/08/27;94/203;Umbreon V;Rare Holo V;Holo;yes;;12,50;30,00;market;"DBA; Odense";swsh7-94');
+});
+
+test('dkkRateUrl points at the Frankfurter v2 ECB pair endpoint', () => {
+  assert.equal(dkkRateUrl('EUR'), 'https://api.frankfurter.dev/v2/providers/ecb/rate/EUR/DKK');
+});
+
+test('parseDkkRate reads a v2 rate and rounds it to what the inputs accept', () => {
+  assert.equal(parseDkkRate({ date: '2026-12-23', base: 'EUR', quote: 'DKK', rate: 7.4604 }, 'EUR'), 7.4604);
+  assert.equal(parseDkkRate({ date: '2026-12-23', base: 'USD', quote: 'DKK', rate: 6.381234 }, 'USD'), 6.3812);
+});
+
+test('parseDkkRate rejects anything but the requested pair with a usable rate', () => {
+  const ok = { date: '2026-12-23', base: 'EUR', quote: 'DKK', rate: 7.46 };
+  for (const bad of [
+    null, {}, { message: 'not found' }, { rates: { DKK: 7.46 } }, [ok],
+    { ...ok, base: 'USD' }, { ...ok, quote: 'SEK' }, { ...ok, rate: '7.46' }, { ...ok, rate: 0 }, { ...ok, rate: undefined },
+  ]) assert.throws(() => parseDkkRate(bad, 'EUR'), /Unexpected EUR rate response/);
 });
 
 // ---------- saved records must survive a refresh ----------

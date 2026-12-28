@@ -65,6 +65,17 @@ test('a card with no recorded variants or prices still gets one sensible entry',
   assert.equal(marketPriceDkk(card, 'holofoil', settings), null);
 });
 
+test('reverse holo is listed when recorded, but not guessed from a price nobody lists', () => {
+  const reverse = { ...common, variants_detailed: [
+    { type: 'normal', variantId: 'a', pricing: { cardmarket: cm(1, 4, 9), tcgplayer: tcp({ normal: { marketPrice: 5 } }) } },
+    { type: 'reverse', variantId: 'b', pricing: { cardmarket: cm(1, 4, 9), tcgplayer: tcp({ normal: { marketPrice: 5 } }) } },
+  ] };
+  assert.deepEqual(expandEntries([toCard(reverse, setInfo)]).map((e) => e.variant), ['normal', 'reverseHolofoil']);
+  const promo = { ...common, rarity: 'Promo', variants_detailed: [{ type: 'normal', variantId: 'generated' }],
+    pricing: { cardmarket: { ...cm(1, 4, 9), 'low-holo': null }, tcgplayer: null } };
+  assert.deepEqual(expandEntries([toCard(promo, setInfo)]).map((e) => e.variant), ['normal']);
+});
+
 /** Replace fetch with canned answers by path; a list of answers is used up in order. */
 function fakeApi(t, answers) {
   const calls = [];
