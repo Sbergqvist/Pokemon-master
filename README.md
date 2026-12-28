@@ -41,8 +41,11 @@ root folder).
 
 ## Data sources
 
-- Card data and prices: [Pokémon TCG API](https://pokemontcg.io). It works without a key, but a free key from
-  [dev.pokemontcg.io](https://dev.pokemontcg.io) gives higher rate limits. Enter it in Settings.
+- Card data and prices: [Pokémon TCG API](https://pokemontcg.io). It works without a key. New key
+  registrations are closed, but if you already have a key, you can enter it in Settings for higher rate limits.
+  **The API is due to go offline on March 1, 2027**
+  ([announcement](https://github.com/PokemonTCG/pokemon-tcg-data)). After that, the app can't look up new cards or
+  refresh prices until it is moved to another source.
 - Exchange rates: defaults are EUR→DKK 7.46 (the krone is pegged to the euro) and an approximate USD rate.
   *Fetch today's rates* in Settings pulls ECB rates from [frankfurter.app](https://frankfurter.app).
 

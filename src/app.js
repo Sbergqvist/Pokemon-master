@@ -117,7 +117,7 @@ async function refreshActive() {
 
 function friendlyError(err) {
   if (err instanceof TypeError) return 'Could not reach the Pokémon TCG API. Check your connection and try again.';
-  if (/429/.test(err.message)) return 'Rate limited by the Pokémon TCG API. Wait a minute or add a free API key in Settings.';
+  if (/429/.test(err.message)) return 'Rate limited by the Pokémon TCG API. Wait a minute and try again.';
   return err.message;
 }
 
