@@ -56,7 +56,7 @@ test('sendWishlist creates a private wishlist of exact cards and reports the res
   const entries = ['holofoil', 'reverseHolofoil', 'reverseHolofoil:masterball-foil', 'holofoil:cosmos-foil'].map((v) => entry(v));
   const { sent, notFound, check } = await sendWishlist('secret', 'Umbreon', entries);
   // CardTrader kept two of the three, which must not pass unnoticed.
-  assert.deepEqual(check, { onList: 2, wishlists: ['Umbreon', 'Old'] });
+  assert.deepEqual(check, { onList: 2, url: 'https://www.cardtrader.com/en-EU/wishlists/8', wishlists: ['Umbreon', 'Old'] });
   assert.deepEqual(sent.map((e) => e.variant), ['holofoil', 'reverseHolofoil', 'reverseHolofoil:masterball-foil']);
   assert.deepEqual(notFound.map((e) => e.variant), ['holofoil:cosmos-foil']);
   const post = calls.find((c) => c.method === 'POST');
@@ -87,7 +87,7 @@ test('a wishlist that is missing, refused or unreadable is reported', async (t) 
   };
   const send = () => sendWishlist('secret', 'Umbreon', [entry('holofoil')]);
   fakeApi(t, { ...base, wishlists: {}, 'wishlists?game_id=5&limit=100': { body: [{ id: 7, name: 'Old' }] } });
-  assert.deepEqual((await send()).check, { onList: 0, wishlists: ['Old'] });
+  assert.deepEqual((await send()).check, { onList: 0, url: undefined, wishlists: ['Old'] });
   t.mock.restoreAll();
   fakeApi(t, { ...base, wishlists: {} });
   assert.equal((await send()).check, null);
