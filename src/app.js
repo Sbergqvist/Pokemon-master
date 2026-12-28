@@ -1,7 +1,7 @@
 import {
   DEFAULT_SETTINGS, PRICE_SOURCES, VARIANT_LABELS, CONDITIONS,
   guessDexNumber, expandEntries, effectivePrice, marketPriceDkk,
-  summarize, formatDkk, shopUrl, toCsv, dkkRateUrl, parseDkkRate, keepRecordedCards,
+  summarize, formatDkk, shopUrl, buyList, cardmarketBuyUrl, toCsv, dkkRateUrl, parseDkkRate, keepRecordedCards,
 } from './lib.js';
 import { createClient } from './tcgdex.js';
 
@@ -188,6 +188,7 @@ function render() {
     `Prices: ${PRICE_SOURCES[store.settings.priceSource]}, updated ${new Date(p.fetchedAt).toLocaleDateString('da-DK')}.`,
   ];
   if (s.unpriced) notes.push(`${s.unpriced} missing card(s) have no price and aren't counted in “Left to buy”.`);
+  if (s.ordered) notes.push(`${s.ordered} ordered and on the way, not counted in “Left to buy”.`);
   if (s.excluded) notes.push(`${s.excluded} excluded.`);
   $('#stat-note').textContent = notes.join(' ');
 
@@ -211,6 +212,7 @@ function cardTile(entry, st) {
   el.className = 'tile';
   el.classList.toggle('owned', !!st.owned);
   el.classList.toggle('excluded', !!st.excluded);
+  el.classList.toggle('ordered', !!st.ordered && !st.owned);
   el.dataset.key = entry.key;
   el.innerHTML = `
     <button class="tile-img" type="button" data-action="edit" aria-label="Edit">
@@ -264,6 +266,7 @@ function openCardDialog(key) {
   $('#cd-prices').textContent = parts.length ? parts.join(' · ') : 'No market price available.';
 
   $('#cd-owned').checked = !!st.owned;
+  $('#cd-ordered').checked = !!st.ordered;
   $('#cd-condition').value = st.condition || '';
   $('#cd-paid').value = st.paid ?? '';
   $('#cd-manual').value = st.manualPrice ?? '';
@@ -271,7 +274,7 @@ function openCardDialog(key) {
   $('#cd-excluded').checked = !!st.excluded;
 
   const links = [];
-  if (card.cardmarket?.url) links.push(['Cardmarket listing', card.cardmarket.url]);
+  if (card.cardmarket?.url) links.push(['Cardmarket listing', cardmarketBuyUrl(entry)]);
   for (const s of store.settings.shopLinks) links.push([`Search ${s.name}`, shopUrl(s.url, card)]);
   $('#cd-links').replaceChildren(...links.map(([label, href]) => {
     const a = document.createElement('a');
@@ -288,17 +291,99 @@ function saveCardDialog() {
   const num = (v) => (v === '' ? null : Number(v));
   const st = {
     owned: $('#cd-owned').checked,
+    ordered: $('#cd-ordered').checked && !$('#cd-owned').checked,
     condition: $('#cd-condition').value,
     paid: num($('#cd-paid').value),
     manualPrice: num($('#cd-manual').value),
     note: $('#cd-note').value.trim(),
     excluded: $('#cd-excluded').checked,
   };
-  const empty = !st.owned && !st.condition && st.paid == null && st.manualPrice == null && !st.note && !st.excluded;
+  const empty = !st.owned && !st.ordered && !st.condition && st.paid == null && st.manualPrice == null && !st.note && !st.excluded;
   if (empty) delete p.collection[editingKey];
   else p.collection[editingKey] = st;
   save();
   render();
+}
+
+// ---------- buy missing dialog ----------
+
+const openedKeys = new Set(); // cards whose shop page was opened since the app loaded
+
+let buyShown = []; // the rows in the dialog; ticking Ordered must not pull more cards into the limit
+
+function openBuyDialog() {
+  renderBuyList();
+  $('#buy-dialog').showModal();
+}
+
+function renderBuyList() {
+  const p = activeProject();
+  const entries = expandEntries(p.cards, p.collection);
+  const limit = $('#buy-limit').value === '' ? null : Number($('#buy-limit').value);
+  const { list, total, next, missing, unpriced } = buyList(entries, p.collection, store.settings, limit);
+  buyShown = list;
+
+  const parts = [];
+  if (limit == null) {
+    parts.push(`${missing} cards to buy, about ${formatDkk(total)} before shipping.`);
+  } else {
+    const s = summarize(entries, p.collection, store.settings);
+    const pct = (n) => `${((n / (s.total || 1)) * 100).toFixed(1)}%`;
+    const have = s.owned + s.ordered;
+    parts.push(`${formatDkk(limit)} gets you ${list.length} of ${missing} missing cards, for about ${formatDkk(total)} before shipping.`);
+    if (list.length) parts.push(`That takes your set from ${pct(have)} to ${pct(have + list.length)}.`);
+    if (next) parts.push(`Next cheapest: ${formatDkk(next.price)}`);
+  }
+  if (unpriced) parts.push(`${unpriced} have no known price${limit == null ? '' : ' and are left out'}.`);
+  $('#buy-summary').textContent = parts.join(' ');
+  $('#buy-list').replaceChildren(...list.map(buyRow));
+  updateNextButton();
+}
+
+function buyRow(entry) {
+  const { card, variant, key, price } = entry;
+  const li = document.createElement('li');
+  li.dataset.key = key;
+  li.classList.toggle('opened', openedKeys.has(key));
+  li.innerHTML = `
+    <a target="_blank" rel="noopener"></a>
+    <span class="buy-price"></span>
+    <label class="check"><input type="checkbox"> Ordered</label>`;
+  const a = li.querySelector('a');
+  a.href = cardmarketBuyUrl(entry);
+  a.textContent = `${card.name} · ${VARIANT_LABELS[variant] || variant} · ${card.set?.name} ${card.number}`;
+  li.querySelector('.buy-price').textContent = formatDkk(price);
+  return li;
+}
+
+function updateNextButton() {
+  const left = buyShown.filter((e) => !openedKeys.has(e.key)).length;
+  const btn = $('#buy-next');
+  btn.disabled = left === 0;
+  btn.textContent = left || !buyShown.length ? `Open next card (${left} left)` : 'All opened';
+}
+
+function markOpened(key) {
+  openedKeys.add(key);
+  const row = [...$('#buy-list').children].find((li) => li.dataset.key === key);
+  row?.classList.add('opened');
+  row?.scrollIntoView({ block: 'nearest' });
+  updateNextButton();
+}
+
+function openNextCard() {
+  const next = buyShown.find((e) => !openedKeys.has(e.key));
+  if (!next) return;
+  window.open(cardmarketBuyUrl(next), '_blank', 'noopener');
+  markOpened(next.key);
+}
+
+function setOrdered(key, ordered) {
+  const { collection } = activeProject();
+  collection[key] = { ...(collection[key] || {}), ordered };
+  save();
+  render();
+  // Keep the row in place so a slip can be undone; it is gone the next time the list opens.
 }
 
 // ---------- settings dialog ----------
@@ -431,6 +516,7 @@ function init() {
     const key = e.target.closest('.tile').dataset.key;
     const p = activeProject();
     const st = { ...(p.collection[key] || {}), owned: e.target.checked };
+    if (st.owned) delete st.ordered; // it has arrived
     p.collection[key] = st;
     save();
     render();
@@ -439,6 +525,15 @@ function init() {
   $('#card-dialog').addEventListener('close', () => {
     if ($('#card-dialog').returnValue === 'save') saveCardDialog();
   });
+  $('#buy-btn').addEventListener('click', openBuyDialog);
+  $('#buy-limit').addEventListener('input', renderBuyList);
+  // Enter would press the form's Close button.
+  $('#buy-limit').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  $('#buy-next').addEventListener('click', openNextCard);
+  $('#buy-list').addEventListener('click', (e) => {
+    if (e.target.closest('a')) markOpened(e.target.closest('li').dataset.key);
+  });
+  $('#buy-list').addEventListener('change', (e) => setOrdered(e.target.closest('li').dataset.key, e.target.checked));
   $('#settings-btn').addEventListener('click', openSettings);
   $('#settings-dialog').addEventListener('close', () => {
     if ($('#settings-dialog').returnValue === 'save') saveSettings();

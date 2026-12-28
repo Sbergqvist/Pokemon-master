@@ -127,6 +127,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 }
 .tile.owned { border-color: var(--owned); background: var(--owned-soft); }
 .tile.excluded { opacity: .55; }
+.tile.ordered { border-style: dashed; border-color: var(--owned); }
+.tile.ordered .tile-price::before { content: "Ordered · "; color: var(--owned); }
 .tile-img { position: relative; padding: 0; border: 0; background: none; display: block; width: 100%; }
 .tile-img img { width: 100%; aspect-ratio: 245 / 342; object-fit: contain; display: block; border-radius: 6px; }
 .grid .tile:not(.owned) .tile-img img { filter: grayscale(.65); opacity: .8; }
@@ -170,6 +172,14 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 .row { display: flex; gap: 12px; }
 .row > * { flex: 1; }
 .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.steps { margin: 0 0 12px; padding-left: 20px; }
+.buy-list { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; border-block: 1px solid var(--border); }
+.buy-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 6px 4px; }
+.buy-list li + li { border-top: 1px solid var(--border); }
+.buy-list li.opened a { color: var(--muted); }
+.buy-list li.opened a::before { content: "✓ "; }
+.buy-list label.check { margin: 0; font-size: 13px; }
+.buy-price { font-variant-numeric: tabular-nums; }
 #settings-dialog { width: min(520px, calc(100vw - 32px)); }
 
 footer { text-align: center; padding: 24px 16px 40px; }

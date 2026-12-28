@@ -99,7 +99,7 @@ function rank(v) {
 
 /** True if a saved record holds anything the user entered (unticking leaves { owned: false }). */
 function hasData(st) {
-  return !!st && (st.owned || st.excluded || !!st.condition || !!st.note || st.paid != null || st.manualPrice != null);
+  return !!st && (st.owned || st.ordered || st.excluded || !!st.condition || !!st.note || st.paid != null || st.manualPrice != null);
 }
 
 /** Group the variants that have saved data by card id. Keys are `cardId|variant`. */
@@ -220,7 +220,7 @@ export function effectivePrice(entry, state, settings) {
 
 /** Collection totals over the entries the user hasn't excluded. */
 export function summarize(entries, collection, settings) {
-  const s = { total: 0, owned: 0, ownedValue: 0, spent: 0, remainingCost: 0, unpriced: 0, excluded: 0 };
+  const s = { total: 0, owned: 0, ownedValue: 0, spent: 0, remainingCost: 0, unpriced: 0, ordered: 0, excluded: 0 };
   for (const e of entries) {
     const st = collection[e.key] || {};
     if (st.excluded) { s.excluded++; continue; }
@@ -230,6 +230,8 @@ export function summarize(entries, collection, settings) {
       s.owned++;
       s.ownedValue += price || 0;
       s.spent += Number(st.paid) || 0;
+    } else if (st.ordered) {
+      s.ordered++;
     } else if (price == null) {
       s.unpriced++;
     } else {
@@ -249,6 +251,42 @@ export function shopUrl(template, card) {
   return template.replace('{q}', encodeURIComponent(q));
 }
 
+/**
+ * Cards still to buy, cheapest first: not owned, ordered or excluded.
+ * With a spending limit, `list` is what fits in it. Taking the cheapest first gives the
+ * most cards for the money. Cards without a known price can't be budgeted, so a limit
+ * leaves them out. `missing` and `unpriced` count all cards still to buy, whatever the limit.
+ */
+export function buyList(entries, collection, settings, limitDkk = null) {
+  const missing = entries
+    .filter(({ key }) => !collection[key]?.owned && !collection[key]?.ordered && !collection[key]?.excluded)
+    .map((e) => ({ ...e, price: effectivePrice(e, collection[e.key], settings).value }));
+  const priced = missing.filter((e) => e.price != null).sort((a, b) => a.price - b.price);
+  const unpriced = missing.filter((e) => e.price == null);
+  const list = [];
+  let total = 0;
+  for (const e of priced) {
+    if (limitDkk != null && total + e.price > limitDkk) break;
+    list.push(e);
+    total += e.price;
+  }
+  const next = priced[list.length] || null; // the cheapest card that didn't fit
+  if (limitDkk == null) list.push(...unpriced);
+  return { list, total, next, missing: missing.length, unpriced: unpriced.length };
+}
+
+/** Cardmarket page for exactly this print, showing English copies, or a search if the page isn't known. */
+export function cardmarketBuyUrl({ card, variant }) {
+  const own = card.cardmarket?.byVariant?.[variant]?.url;
+  const page = own || card.cardmarket?.url;
+  if (!page) return shopUrl('https://www.cardmarket.com/en/Pokemon/Products/Search?searchString={q}', card);
+  const url = new URL(page);
+  url.searchParams.set('language', '1');
+  // A reverse holo sold as its own product needs no filter.
+  if (variant === 'reverseHolofoil' && !own) url.searchParams.set('isReverseHolo', 'Y');
+  return url.href;
+}
+
 function csvCell(v) {
   const s = v == null ? '' : String(v);
   return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -256,7 +294,7 @@ function csvCell(v) {
 
 /** Semicolon-separated so Danish Excel (comma decimal separator) opens it cleanly. */
 export function toCsv(entries, collection, settings) {
-  const head = ['Set', 'Release date', 'Number', 'Name', 'Rarity', 'Variant', 'Owned', 'Condition', 'Paid DKK', 'Price DKK', 'Price source', 'Note', 'Card ID'];
+  const head = ['Set', 'Release date', 'Number', 'Name', 'Rarity', 'Variant', 'Owned', 'Ordered', 'Condition', 'Paid DKK', 'Price DKK', 'Price source', 'Note', 'Card ID'];
   const rows = [head];
   const num = (v) => (v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ','));
   for (const e of entries) {
@@ -266,7 +304,7 @@ export function toCsv(entries, collection, settings) {
     rows.push([
       e.card.set?.name, e.card.set?.releaseDate, `${e.card.number}/${e.card.set?.printedTotal ?? ''}`,
       e.card.name, e.card.rarity, VARIANT_LABELS[e.variant] || e.variant,
-      st.owned ? 'yes' : 'no', st.condition || '', num(st.paid), num(p.value), p.source, st.note || '', e.card.id,
+      st.owned ? 'yes' : 'no', st.ordered ? 'yes' : 'no', st.condition || '', num(st.paid), num(p.value), p.source, st.note || '', e.card.id,
     ]);
   }
   return rows.map((r) => r.map(csvCell).join(';')).join('\n');
